@@ -11,16 +11,22 @@ locally. No game or mod files are distributed here.
 | MOOOutpostCheckTileEmptyToSidesFunctionScript | 0151BF49 | 294 |
 | MOOOutpostCheckTileEmptyFunctionScript | 0151BF4A | 226 |
 
-**Result.** In the [recorded runs](EVIDENCE.md), all 4,935 return values
-agreed with classic Oblivion running the original MOO plugin under xOBSE.
-The bridge's 6,772 nested calls matched an independent model. The classic
-probe recorded only top-level return values.
+**Phase 2 result.** The [two Remastered runs](PHASE2.md) matched classic
+xOBSE on 4,935 regression cases and 12 new tests of mutable arrays. The same
+DLL found the test quest at two different load indices. Without the quest
+the probe stopped before executing any functions.
 
-**Scope.** The plugin reads unmodified SCDA payloads through its own interpreter
-in the game process. Two test grids stand in for quest arrays. The plugin does
-not install MOO, alter game state, hook the native scripting VM, add commands
-to OBSE64, or persist anything in saves. No gameplay or UI feature is enabled.
-This is a research probe for one pair of functions on one Steam build.
+**How it works.** The game loads a small, isolated quest with the two
+original local variable numbers. The bridge temporarily stores numeric array
+IDs in those engine-owned slots. The interpreter reads each ID through
+Remastered’s GetQuestVariable and follows it to a nested array owned by the
+bridge. Both slots return to zero before the arrays are released.
+
+**Scope.** The bridge interprets two original SCDA payloads inside the game
+process. The full MOO quest, its initializer and normal gameplay are absent.
+The test ESP is a new quest containing only two declarations. The bridge
+does not hook the native scripting VM, install general xOBSE commands or
+implement saving. Use only a disposable test copy and do not save.
 
 ## Run locally
 
@@ -38,7 +44,8 @@ SANITIZE=1 ./test.sh "$ESP"
 ```
 
 This checks the extractor, interpreter and independent verifier, including a
-mutation that changes which neighbors are visited. The host writes zero for
+mutation that changes which neighbors are visited. The host uses simulated
+quest slots and checks rollback on failures. The host writes zero for
 process, runtime and event. Its output cannot pass game-mode verification.
 
 ### 2. Build the Windows plugin
@@ -60,7 +67,11 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-Point WIN64 to the dedicated test copy's
+For the Linux setup, follow [the Proton procedure](PROTON.md) instead of
+the staging commands here. It adds the quest only to the private mount.
+
+For a **disposable full copy** with a separate Data directory and save
+profile, point WIN64 to the dedicated test copy's
 `OblivionRemastered/Binaries/Win64` directory with OBSE64 already installed.
 Start with a **new probe directory**. Move previous evidence out of the way
 before another run. The plugin refuses to overwrite a result. The verifier
@@ -78,6 +89,16 @@ cp "$private/pair.bin" "$probe/"
 python3 tools/refute.py "$probe" --emit-expanded
 nonce=$(openssl rand -hex 16)
 printf '%s\n' "$nonce" > "$probe/nonce.txt"
+data="$WIN64/../../Content/Dev/ObvData/Data"
+test -f "$data/Plugins.txt"
+test ! -e "$data/OBScriptBridge.esp"
+test ! -L "$data/Plugins.txt"
+cp -n "$data/Plugins.txt" "$private/Plugins.before.txt"
+python3 tools/quest_fixture.py --esp "$ESP" --out "$private/quest"
+cp "$private/quest/OBScriptBridge.esp" "$data/"
+sed -e 's/\r$//' -e 's/$/\r/' "$private/Plugins.before.txt" > "$private/Plugins.txt"
+printf 'OBScriptBridge.esp\r\n' >> "$private/Plugins.txt"
+cp "$private/Plugins.txt" "$data/Plugins.txt"
 cp build/OBScriptBridge.dll "$probe.dll"
 ```
 
@@ -89,24 +110,25 @@ that message in its callback log and result header. Run the verifier in the
 same shell.
 
 ```bash
-python3 tools/refute.py "$probe" --expanded --plugin-log --nonce "$nonce"
+python3 tools/verify_quest.py "$probe" --nonce "$nonce"
 ```
 
 Verify the independent process and loader logs too. A text file alone
-cannot attest which executable produced it. To remove the probe, close the
-test game and remove only the DLL and its same-named data directory. Keep
-the derived bytecode private, including the temporary directory above.
+cannot attest which executable produced it. After verification close the test
+game and retain the evidence privately. Discard the test copy or restore its
+original Plugins.txt, then remove the test ESP, bridge DLL and its same-named
+directory. Keep all bytecode private.
 
 ### 4. Compare with classic Oblivion
 
 The expanded verifier checks the measured classic return digest automatically.
 For a new comparison, use the [classic probe](classic/README.md) with its
-private harness. Retain the classic log, pair.bin and expanded.bin.
+private harness. Retain both classic logs, pair.bin and expanded.bin.
 Supply the PID from the independent classic launch record.
 
 ```bash
-python3 tools/compare_classic.py "$classic/MooClassicResults.txt" "$probe" \
-  --classic-inputs "$classic" --classic-pid "$classic_pid" --nonce "$nonce"
+python3 tools/compare_live.py "$classic" "$probe" \
+  --classic-pid "$classic_pid" --nonce "$nonce"
 ```
 
 ## What executes
@@ -119,6 +141,12 @@ python3 tools/compare_classic.py "$classic/MooClassicResults.txt" "$probe" \
   encodings present in the pair. It implements the subset of ar_Size (1767),
   eval (1769), Call (1883) and SetFunctionValue (1884) needed here. Nested
   calls get a fresh frame. No lookup by script name implements a return value.
+* [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
+  attached script, variable definitions and associated live records. Each
+  getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
+* [Arrays](src/arrays.hpp) hold separate IDs for the parent and each numeric
+  row. The [live probes](src/live.hpp) change individual cells and rebind the
+  same slots to different arrays while keeping the function inputs fixed.
 * [Suite](src/suite.cpp) checks the exact combined input hash, computes each
   answer before reading its prediction and records every nested coordinate.
   [Plugin](src/plugin.cpp) runs the suite once in the DataLoaded callback.
@@ -129,11 +157,13 @@ python3 tools/compare_classic.py "$classic/MooClassicResults.txt" "$probe" \
   square grids of side 1 through 5, and out-of-bounds inputs. The 226-case
   base suite is separate. The two suites overlap.
 
-**Limits.** Inputs are binary occupancy, not general array values. Direction
+**Limits.** These packed numeric grids are square, up to 30 by 30. The
+registry lasts for one DataLoaded callback. It has no reference counting,
+arbitrary maps, resizing or cross-frame lifetime. Direction
 zero selects the inner function directly. The caller accepts 1, 2, 4 and 8.
 The decoder supports this pair's single-level branches, integer expressions
 and single reference per function. It evaluates both operands of the pure
 array comparison. It does not provide general xOBSE short-circuit semantics,
 strings, serialization, event management, arbitrary bytecode loading or a
 complete security boundary for untrusted scripts. The game probe is pinned
-to the exact pair and executable. See [evidence](EVIDENCE.md) for the runs.
+to the exact pair and executable. See [Phase 2](PHASE2.md) and the [Phase 1 baseline](EVIDENCE.md).

@@ -84,6 +84,47 @@ test ! -e "$pilot/bridge.log"
 sha256sum "$bin"/*Shipping.exe "$bin"/obse64* "$pilot.dll" "$pilot"/*.bin
 ```
 
+## Supply the private quest
+
+The test uses the installed Data files read-only. Inside Bubblewrap the game
+sees a temporary Data directory containing the original entries, a private
+Plugins.txt and the newly generated test ESP. No save should be made with
+the disposable quest installed.
+
+```bash
+data=OblivionRemastered/Content/Dev/ObvData/Data
+esp="$steam/steamapps/common/Oblivion/Data/Maskar's Oblivion Overhaul.esp"
+python3 tools/quest_fixture.py --esp "$esp" --out "$w/live"
+test ! -e "$game/$data/OBScriptBridge.esp"
+python3 - "$game/$data/Plugins.txt" "$w/live/Plugins.txt" <<'PYTHON'
+import sys
+from pathlib import Path
+source, target = map(Path, sys.argv[1:])
+lines = source.read_bytes().splitlines()
+entry = b"OBScriptBridge.esp"
+assert entry.lower() not in [line.strip().lower() for line in lines]
+lines.append(entry)
+target.write_bytes(b"\r\n".join(lines) + b"\r\n")
+PYTHON
+overlay=(--tmpfs "$w/game/$data")
+for src in "$game/$data"/*; do
+  name=${src##*/}
+  [[ "$name" != Plugins.txt ]] || continue
+  overlay+=(--ro-bind "$src" "$w/game/$data/$name")
+done
+for name in Plugins.txt OBScriptBridge.esp; do
+  overlay+=(--ro-bind "$w/live/$name" "$w/game/$data/$name")
+done
+overlay+=(--remount-ro "$w/game/$data")
+sha256sum "$w/live/"*
+```
+
+This reproduces the position used in p2a. For p2b, replace `lines.append(entry)`
+with `lines.insert(lines.index(b"AltarESPMain.esp"), entry)` in a fresh run.
+For the absent-quest control set `overlay=()` immediately before launch.
+That run should stop at `test plugin not loaded` after DataLoaded, leaving
+native.txt empty and producing no result.txt or quest.txt.
+
 ## Launch and verify
 
 Check the installed runtime branch before using the example. The local Steam
@@ -111,7 +152,7 @@ test -f "$ref"
     --bind "$XDG_RUNTIME_DIR" "$XDG_RUNTIME_DIR" \
     --ro-bind "$game/Engine" "$w/game/Engine" \
     --ro-bind "$game/OblivionRemastered/Content" "$w/game/OblivionRemastered/Content" \
-    --ro-bind "$game/OblivionRemastered/Plugins" "$w/game/OblivionRemastered/Plugins" \
+    "${overlay[@]}" --ro-bind "$game/OblivionRemastered/Plugins" "$w/game/OblivionRemastered/Plugins" \
     --bind "$w/runtime-ref" "$ref" --die-with-parent --chdir "$bin" -- \
     gamescope --backend headless -W 1280 -H 720 -w 1280 -h 720 -r 60 --framerate-limit 15 \
       --cursor "$w/cursor.png" -- "$slr/_v2-entry-point" --verb=waitforexitandrun -- \
@@ -130,7 +171,8 @@ cat "$logs/obse64.txt" "$pilot/bridge.log"
 grep -Ei 'Loaded .*OblivionRemastered-Win64-Shipping.exe|Loaded .*obse64_1_512_105.dll|Loaded .*OBScriptBridge.dll' "$w"/steam-2623190*.log
 head -1 "$pilot/result.txt"
 tail -1 "$pilot/result.txt"
-python3 tools/refute.py "$pilot" --expanded --plugin-log --nonce "$nonce"
+cat "$pilot/native.txt" "$pilot/quest.txt"
+python3 tools/verify_quest.py "$pilot" --nonce "$nonce"
 ```
 
 Check OBSE64's version and registration. Compare the Wine process ID
@@ -166,7 +208,7 @@ cat "$logs/obse64_loader.txt" "$logs/obse64.txt"
 grep -F 'sending message type 2 to plugin 1' "$logs/obse64.txt"
 ```
 
-In the final test the game was at the initial brightness screen. Sending
+During Phase 1 the game reached the initial brightness screen. Sending
 `WM_DELETE_WINDOW` alone left it open. The scoped Alt+F4 above closed it and
 the launcher exited with status 0. Only after exit did OBSE64's own log show
 the type 2 message sent to plugin 1, the bridge's registered handle.

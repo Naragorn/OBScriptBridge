@@ -56,11 +56,19 @@ plugins="$game/Data/OBSE/Plugins"
 cmp "$plugins/MooClassic.dll" MooClassic.dll
 cmp "$plugins/pair.bin" pair.bin
 cmp "$plugins/expanded.bin" expanded.bin
-cp "$game/obse.log" "$plugins/MooClassicResults.txt" .
+cp "$game/obse.log" "$plugins/MooClassicResults.txt" "$plugins/MooClassicLive.txt" .
 grep -i 'MooClassic.*loaded correctly' obse.log
-python3 -B "$BRIDGE/tools/compare_classic.py" MooClassicResults.txt "$REMASTERED_PROOF" \
+# Set CLASSIC_PID to the Windows process ID of this classic session.
+python3 -B "$BRIDGE/tools/compare_live.py" "$PWD" "$REMASTERED_PROOF" \
+    --classic-pid "$CLASSIC_PID" \
     --nonce "$REMASTERED_NONCE"
 ```
+
+The probe runs the 4,935-case regression before the 12 mutable array tests.
+It restores the two original quest values after each group. In the new group
+it checks the two changed cells, the selected IDs and xOBSE lookup before
+and after every call. The game must finish this synchronous callback without
+saving. The temporary arrays are used only during the callback.
 
 ## Evidence and limits
 
@@ -79,3 +87,7 @@ python3 -B "$BRIDGE/tools/compare_classic.py" MooClassicResults.txt "$REMASTERED
   tile results matched the expanded Remastered trace. The classic log records
   top-level returns only. This comparison does not verify classic nested traces,
   other MOO scripts, world integration, saving or performance.
+- **Measured** in [Phase 2](../PHASE2.md), run `20261220-145643-slot1`.
+  The same two scripts matched both Remastered runs on all regression
+  cases and all 12 new tests. The identifiers assigned by the two runtimes
+  differ. The verifier checks consistent mappings between the four arrays.
