@@ -1,0 +1,16 @@
+build/
+*.dll
+*.pdb
+*.lib
+*.obj
+*.exp
+*.esp
+*.esm
+*.bsa
+*.bin
+*.scda
+*.log
+result.txt
+nonce.txt
+__pycache__/
+.ruff_cache/

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Local-only integration tests. All derived bytecode stays in a temporary directory.
+set -euo pipefail
+: "${1:?Pass the full path of a local MOO 5.0.7 ESP}"
+esp=$(realpath "$1")
+cd "$(dirname "$0")"
+python3 -m unittest discover -s tools
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+base=$work/base
+expanded=$work/expanded
+python3 tools/pilot_fixture.py --esp "$esp" --out "$base"
+python3 tools/refute.py "$expanded" --emit-expanded
+cp "$base/pair.bin" "$expanded/"
+flags=(-std=c++20 -Wall -Wextra -Werror -Isrc -UNDEBUG)
+if [[ ${SANITIZE:-0} == 1 ]]; then
+    flags+=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+fi
+"${CXX:-clang++}" "${flags[@]}" tests/vm_test.cpp src/vm.cpp -o "$work/unit"
+"$work/unit" "$base/pair.bin"
+"${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp src/vm.cpp -lcrypto -o "$work/host"
+for variant in base expanded; do
+    root=$work/$variant
+    nonce=$(openssl rand -hex 16)
+    printf '%s\n' "$nonce" > "$root/nonce.txt"
+    "$work/host" "$root"
+    python3 tools/refute.py "$root" --host "--$variant" --nonce "$nonce"
+    if "$work/host" "$root" 2>/dev/null; then
+        echo 'Accepted stale output' >&2
+        exit 1
+    fi
+done
+mkdir "$work/invalid"
+cp "$base/"{pair.bin,cases.bin,nonce.txt} "$work/invalid/"
+printf '?' | dd of="$work/invalid/pair.bin" conv=notrunc status=none
+if "$work/host" "$work/invalid" 2>/dev/null; then
+    echo 'Accepted modified bytecode' >&2
+    exit 1
+fi
+echo 'Host checks passed'
