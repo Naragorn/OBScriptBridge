@@ -1,3 +1,4 @@
+#include "quest_native.hpp"
 #include "suite.hpp"
 #include <PluginAPI.h>
 #include <Windows.h>
@@ -5,17 +6,7 @@
 #include <fstream>
 
 extern "C" __declspec(dllexport) constinit OBSEPluginVersionData OBSEPlugin_Version{
-    1,
-    1,
-    "OBScriptBridge",
-    "Naragorn",
-    0,
-    OBSEPluginVersionData::kStructureIndependence_NoStructs,
-    {0x12000690, 0},
-    0,
-    0,
-    0,
-    {}};
+    1, 2, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
 
 namespace {
 namespace fs = std::filesystem;
@@ -47,7 +38,17 @@ void onMessage(Messaging::Message *msg) noexcept {
     started = true;
     try {
         logLine("OBSE DataLoaded");
-        bridge::suite(root, GetCurrentProcessId(), runtime, msg->type);
+        auto proof = root / "native.txt";
+        bridge::require(!fs::exists(proof) && !fs::exists(root / "result.txt") &&
+                            !fs::exists(root / "quest.txt"),
+                        "previous probe evidence present");
+        std::ofstream native;
+        native.exceptions(std::ios::failbit | std::ios::badbit);
+        native.open(proof, std::ios::binary);
+        bridge::NativeQuest slots(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)),
+                                  native);
+        native.close();
+        bridge::suite(root, GetCurrentProcessId(), runtime, msg->type, slots);
         logLine("suite completed");
     } catch (const std::exception &e) {
         logLine(e.what());

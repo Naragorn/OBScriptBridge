@@ -1,4 +1,6 @@
 #include "suite.hpp"
+#include "fixture.hpp"
+#include "live.hpp"
 #include <bit>
 #include <fstream>
 #include <vector>
@@ -50,11 +52,37 @@ std::string nonce(const fs::path &root) {
             "bad nonce");
     return value;
 }
+void replay(Reader &input, Word n, const Pair &pair, Arrays &arrays, QuestArrays &quest,
+            std::ostream &out) {
+    struct Roots {
+        Word a, b;
+    };
+    std::array<Roots, 6> roots{};
+    for (Word side = 1; side <= 5; ++side)
+        roots[side] = {arrays.create(side), arrays.create(side)};
+    for (Word i = 0; i < n; ++i) {
+        auto number = [&] { return std::bit_cast<std::int32_t>(input.u32()); };
+        Case c{{number(), number(), number()}, input.u32(), input.u32(), input.u32()};
+        require(c.side >= 1 && c.side <= 5, "invalid case side");
+        auto [a, b] = roots[c.side];
+        applyCase(arrays, a, b, c);
+        quest.bind(a, b);
+        Result r = run(pair, c.args, quest);
+        int expected = number();
+        int calls = number();
+        out << i << " " << r.value << " " << r.count;
+        for (auto point : r.visits)
+            out << " " << point.x << " " << point.y;
+        out << "\n";
+        require(r.value == expected && r.count == calls, "result or call count mismatch");
+    }
+    input.end();
+}
 } // namespace
 std::string hashFile(const fs::path &path, std::size_t limit) {
     return digest(read(path, limit));
 }
-void suite(const fs::path &root, Word pid, Word runtime, Word message) {
+void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlots &slots) {
     auto bytes = read(root / "pair.bin", 568);
     auto hash = digest(bytes);
     require(hash == "b7f0c9f9537496f368e1d77476a8c71990b681d1ab968ed71df1e2c87b901167",
@@ -73,19 +101,24 @@ void suite(const fs::path &root, Word pid, Word runtime, Word message) {
     out.open(path, std::ios::binary);
     out << "OBSB1 " << id << " " << pid << " " << std::hex << runtime << std::dec << " " << message
         << " " << hash << " " << digest(data) << "\n";
-    for (Word i = 0; i < n; ++i) {
-        auto number = [&] { return std::bit_cast<std::int32_t>(input.u32()); };
-        Case c{number(), number(), number(), input.u32(), input.u32(), input.u32()};
-        Result r = run(pair, c);
-        int expected = number();
-        int calls = number();
-        out << i << " " << r.value << " " << r.count;
-        for (auto point : r.visits)
-            out << " " << point.x << " " << point.y;
-        out << "\n";
-        require(r.value == expected && r.count == calls, "result or call count mismatch");
-    }
-    input.end();
+    auto evidence = root / "quest.txt";
+    require(!fs::exists(evidence), "previous quest evidence present");
+    std::ofstream log;
+    log.exceptions(std::ios::failbit | std::ios::badbit);
+    log.open(evidence, std::ios::binary);
+    Arrays arrays;
+    QuestArrays quest(pair, slots, arrays);
+    log << "QUEST2 " << id << " " << pid << " " << slots.id() << " " << pair.map << " "
+        << pair.events << "\n";
+    quest.transaction([&] {
+        log << "original " << slots.read(pair.map) << " " << slots.read(pair.events) << "\n";
+        replay(input, n, pair, arrays, quest, out);
+        log << (n == 4935 ? "expanded " : "base ") << n << " " << quest.reads.map << " "
+            << quest.reads.events << "\n";
+        LiveChecks{pair, slots, quest, arrays, log}.execute();
+    });
+    log << "restored " << slots.read(pair.map) << " " << slots.read(pair.events) << "\nPASS 12\n";
+    log.close();
     out << "PASS " << n << "\n";
     out.close();
 }

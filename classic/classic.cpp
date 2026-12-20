@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
+#include "live.hpp"
 #include "probe.hpp"
 #include <cstdio>
 #include <cstring>
@@ -44,7 +45,7 @@ struct Arrays {
     void (*set)(P, const E &, const E &);
     P append;
     U (*size)(P);
-    P lookup;
+    P (*lookup)(U);
     bool (*get)(P, const E &, E &);
 };
 struct Scripts {
@@ -71,10 +72,12 @@ static E num(unsigned n) {
     return e;
 }
 struct Grid {
-    P top, rows[5];
+    P top, rows[30];
     bool populate(U n, U mask) {
+        if (!validGrid(n, mask))
+            return false;
         if (!top) {
-            E lines[5]{}, cells[5]{};
+            E lines[30]{}, cells[30]{};
             for (U i = 0; i < n; ++i)
                 cells[i] = num(0);
             for (U i = 0; i < n; ++i) {
@@ -93,7 +96,7 @@ struct Grid {
             if (!arr->get(top, num(i), line) || line.type != 4 || line.arr != rows[i])
                 return false;
             for (U j = 0; j < n; ++j) {
-                E e = num(blocked(mask, i, j, n)), got{};
+                E e = num(mask ? blocked(mask, i, j, n) : 0), got{};
                 arr->set(rows[i], num(j), e);
                 if (!arr->get(rows[i], num(j), got) || got.type != 1 || got.num != e.num)
                     return false;
@@ -205,6 +208,71 @@ static bool loadFiles() {
     fclose(c);
     return ok;
 }
+static bool cellEquals(const Grid &g, U x, U y, double value) {
+    E line{}, cell{};
+    return arr->get(g.top, num(x), line) && line.type == 4 && line.arr == g.rows[x] &&
+           arr->get(line.arr, num(y), cell) && cell.type == 1 && cell.num == value;
+}
+
+static void edit(const Grid &g, U x, U y, double value) {
+    E entry{};
+    entry.type = 1;
+    entry.num = value;
+    arr->set(g.rows[x], num(y), entry);
+}
+
+// Array pointers are opaque xOBSE IDs on this ABI. The quest stores their
+// numeric double conversions. Verify both the actual slots and the API lookup.
+static bool resolves(double slot, const Grid &g) {
+    const auto id = reinterpret_cast<U>(g.top);
+    return slot == id && arr->lookup(id) == g.top;
+}
+
+static bool runLive(FILE *log) {
+    Grid a{}, b{}, c{}, small{};
+    if (!a.populate(30, 0) || !b.populate(30, 0) || !c.populate(30, 0) || !small.populate(1, 0))
+        return false;
+    double lastA = 0, lastB = 0;
+    for (const auto &step : liveSteps) {
+        if (lastA != step.aValue)
+            edit(a, 28, 29, step.aValue);
+        if (lastB != step.bValue)
+            edit(b, 29, 29, step.bValue);
+        lastA = step.aValue;
+        lastB = step.bValue;
+        auto &map = step.terrain == 'A' ? a : step.terrain == 'C' ? c : small;
+        auto &event = step.events == 'B' ? b : c;
+        auto readback = [&]() {
+            return resolves(*terrain, map) && resolves(*events, event) &&
+                   cellEquals(a, 28, 29, lastA) && cellEquals(b, 29, 29, lastB);
+        };
+        if (!arr->assign(map.top, terrain) || !arr->assign(event.top, events) || !readback())
+            return false;
+        E result{};
+        bool ok = step.direction ? fns->call(caller, nullptr, nullptr, &result, 3, step.x, step.y,
+                                             step.direction)
+                                 : fns->call(callee, nullptr, nullptr, &result, 2, step.x, step.y);
+        if (!ok || result.type != 1 || !readback())
+            return false;
+        if (fprintf(log, "%s %c %c %d %d %d %.0f %.0f %.17g %.17g %.17g\n", step.name, step.terrain,
+                    step.events, step.x, step.y, step.direction, *terrain, *events, lastA, lastB,
+                    result.num) < 0)
+            return false;
+    }
+    return true;
+}
+
+static void liveProbe() {
+    FILE *log = openLocal("MooClassicLive.txt", "w");
+    if (!log)
+        return;
+    fprintf(log, "classic-live-v1 pid=%lu\n", GetCurrentProcessId());
+    const double a = *terrain, b = *events;
+    bool ok = hold(terrain, events, [&]() { return runLive(log); });
+    fprintf(log, "restored=%d ok=%d\n", *terrain == a && *events == b, ok);
+    fclose(log);
+}
+
 static void message(Message *msg) {
     static bool done;
     if (done || msg->type != 8 || !msg->data)
@@ -215,6 +283,8 @@ static void message(Message *msg) {
         double a = *terrain, b = *events;
         bool ok = hold(terrain, events, run);
         fprintf(logFile, "restored=%d ok=%d\n", *terrain == a && *events == b, ok);
+        if (ok && *terrain == a && *events == b)
+            liveProbe();
     } else
         fprintf(logFile, "preflight failed\n");
     fclose(logFile);

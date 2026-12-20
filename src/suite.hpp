@@ -4,5 +4,6 @@
 
 namespace bridge {
 std::string hashFile(const std::filesystem::path &, std::size_t limit);
-void suite(const std::filesystem::path &, Word pid, Word runtime, Word message);
+struct QuestSlots;
+void suite(const std::filesystem::path &, Word pid, Word runtime, Word message, QuestSlots &);
 } // namespace bridge

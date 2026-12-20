@@ -1,14 +1,21 @@
-#include "vm.hpp"
+#include "arrays.hpp"
 
 namespace bridge {
 namespace {
 enum class Kind { number, grid, row };
 struct Value {
-    int data;
-    Kind kind = Kind::number;
-    int number() const {
+    double data;
+    Kind kind;
+    Value(double value = 0, Kind type = Kind::number) : data(value), kind(type) {}
+    Value(int value, Kind type = Kind::number) : data(value), kind(type) {}
+    double numeric() const {
         require(kind == Kind::number, "expected number");
         return data;
+    }
+    int number() const {
+        double n = numeric();
+        require(n >= -32768 && n <= 32767 && n == static_cast<int>(n), "expected short");
+        return static_cast<int>(n);
     }
 };
 struct Stack {
@@ -51,7 +58,7 @@ struct Frame {
 
 struct Machine {
     const Pair &pair;
-    const Case &input;
+    QuestArrays &quest;
     Result trace;
 
     Value variable(Frame &f, Reader &in) const {
@@ -61,15 +68,14 @@ struct Machine {
         if (type == 1 && !ref)
             return {f.local(slot)};
         require(type == 3 && ref == 1 && f.script.ref == pair.quest, "quest reference");
-        require(slot == pair.map || slot == pair.events, "array binding");
-        return {static_cast<int>(slot == pair.map ? input.occupied : input.events), Kind::grid};
+        return {static_cast<int>(quest.resolve(slot)), Kind::grid};
     }
     Value index(Value array, int key) const {
-        require(key >= 0 && static_cast<Word>(key) < input.side, "index out of range");
+        require(array.kind == Kind::grid || array.kind == Kind::row, "expected array");
+        Word id = static_cast<Word>(array.data);
         if (array.kind == Kind::grid)
-            return {array.data >> (key * input.side), Kind::row};
-        require(array.kind == Kind::row, "expected row");
-        return {(array.data >> key) & 1};
+            return {static_cast<int>(quest.arrays.row(id, key)), Kind::row};
+        return {quest.arrays.get(id, key)};
     }
     Value extended(Frame &f, Reader tokens) const {
         Stack st;
@@ -87,8 +93,10 @@ struct Machine {
                 break;
             }
             case 0x04: {
-                int right = st.pop().number();
-                st.push({st.pop().number() == right});
+                // xOBSE Eval_Eq_Number compares float operands using a strict epsilon.
+                float right = static_cast<float>(st.pop().numeric());
+                float left = static_cast<float>(st.pop().numeric());
+                st.push({std::fabs(left - right) < 0.0001f});
                 break;
             }
             case 0x02: {
@@ -126,7 +134,7 @@ struct Machine {
         args.end();
         if (opcode == 0x1767) {
             require(v.kind == Kind::grid, "ar_Size type");
-            return static_cast<int>(input.side);
+            return static_cast<int>(quest.arrays.size(static_cast<Word>(v.data)));
         }
         require(opcode == 0x1769 || opcode == 0x1884, "unexpected command");
         return v.number();
@@ -224,15 +232,13 @@ struct Machine {
     }
 };
 } // namespace
-Result run(const Pair &pair, const Case &input) {
+Result run(const Pair &pair, const Arguments &input, QuestArrays &quest) {
     require(input.direction == 0 || input.direction == 1 || input.direction == 2 ||
                 input.direction == 4 || input.direction == 8,
             "invalid direction");
-    require(input.side >= 1 && input.side <= 5, "invalid side");
-    require(((input.occupied | input.events) >> (input.side * input.side)) == 0, "invalid masks");
     for (int v : {input.x, input.y, input.direction})
         require(v >= -1000 && v <= 1000, "input range");
-    Machine vm{pair, input, {}};
+    Machine vm{pair, quest, {}};
     std::array args{input.x, input.y, input.direction};
     vm.trace.value = input.direction ? vm.execute(pair.caller, args)
                                      : vm.execute(pair.callee, std::span(args).first(2));

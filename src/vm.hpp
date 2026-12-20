@@ -64,9 +64,9 @@ inline Pair parse(Bytes bytes) {
     return p;
 }
 
-struct Case {
+class QuestArrays;
+struct Arguments {
     int x, y, direction;
-    Word side, occupied, events;
 };
 struct Point {
     int x, y;
@@ -75,5 +75,5 @@ struct Result {
     int value = 0, count = 0;
     std::array<Point, 2> visits{};
 };
-Result run(const Pair &, const Case &);
+Result run(const Pair &, const Arguments &, QuestArrays &);
 } // namespace bridge

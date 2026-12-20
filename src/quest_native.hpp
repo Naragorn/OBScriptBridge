@@ -1,0 +1,36 @@
+#pragma once
+#include "arrays.hpp"
+#include <iosfwd>
+
+namespace bridge {
+namespace native {
+using Lookup = void *(*)(Word);
+using Condition = bool (*)(void *, void *, void *, double *);
+
+// Borrows the two engine-owned slots for a single DataLoaded callback.
+class Binding {
+    Word form{};
+    void *quest{}, *script{}, *locals{}, *head{};
+    std::array<void *, 2> slots{};
+    Condition condition{};
+    Binding() = default;
+    void *record(Word slot) const;
+
+  public:
+    static Binding discover(void *handler, Lookup lookup, Condition readVariable);
+    Word id() const { return form; }
+    double read(Word slot) const;
+    void write(Word slot, double value);
+};
+} // namespace native
+
+class NativeQuest final : public QuestSlots {
+    native::Binding binding;
+
+  public:
+    explicit NativeQuest(std::uintptr_t base, std::ostream &log);
+    Word id() const override { return binding.id(); }
+    double read(Word slot) const override { return binding.read(slot); }
+    void write(Word slot, double value) override { binding.write(slot, value); }
+};
+} // namespace bridge

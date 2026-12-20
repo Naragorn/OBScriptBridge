@@ -16,3 +16,6 @@ __pycache__/
 .ruff_cache/
 lookup.inc
 MooClassicResults.txt
+MooClassicLive.txt
+native.txt
+quest.txt

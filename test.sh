@@ -16,6 +16,10 @@ flags=(-std=c++20 -Wall -Wextra -Werror -Isrc -UNDEBUG)
 if [[ ${SANITIZE:-0} == 1 ]]; then
     flags+=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
 fi
+"${CXX:-clang++}" "${flags[@]}" tests/quest_native_test.cpp src/quest_native.cpp -o "$work/native"
+"$work/native"
+"${CXX:-clang++}" "${flags[@]}" tests/arrays_test.cpp -o "$work/arrays"
+"$work/arrays"
 "${CXX:-clang++}" "${flags[@]}" tests/vm_test.cpp src/vm.cpp -o "$work/unit"
 "$work/unit" "$base/pair.bin"
 "${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp src/vm.cpp -lcrypto -o "$work/host"
@@ -25,6 +29,12 @@ for variant in base expanded; do
     printf '%s\n' "$nonce" > "$root/nonce.txt"
     "$work/host" "$root"
     python3 tools/refute.py "$root" --host "--$variant" --nonce "$nonce"
+    grep -Fxq 'restored 0 0' "$root/quest.txt"
+    grep -Fxq 'PASS 12' "$root/quest.txt"
+    if [[ $variant == expanded ]]; then
+        python3 tools/verify_quest.py "$root" --nonce "$nonce" --host
+        grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
+    fi
     if "$work/host" "$root" 2>/dev/null; then
         echo 'Accepted stale output' >&2
         exit 1
