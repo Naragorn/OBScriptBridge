@@ -31,13 +31,43 @@ class Arrays {
     }
 
   public:
+    Word construct() {
+        require(entries.size() < 256, "array capacity");
+        entries.emplace_back();
+        return static_cast<Word>(entries.size());
+    }
+    int packedSize(Word id) const {
+        if (!id || id > entries.size())
+            return -1;
+        const auto &entry = lookup(id);
+        return static_cast<int>(entry.children.size() + entry.numbers.size());
+    }
+    // Only the append form of packed child assignment is needed by this initializer.
+    void append(Word parent, int key, Word child) {
+        const auto &entry = lookup(parent);
+        require(parent != child && lookup(child).children.empty() && entry.numbers.empty() &&
+                    key >= 0 && key < 30 && static_cast<Word>(key) == entry.children.size(),
+                "invalid child append");
+        entries[parent - 1].children.push_back(child);
+    }
+    void resize(Word row, int length, double pad) {
+        require(lookup(row).children.empty() && length >= 0 && length <= 30 && std::isfinite(pad),
+                "invalid numeric resize");
+        entries[row - 1].numbers.resize(length, pad);
+    }
+    void put(Word row, int key, double value) {
+        require(key >= 0 && static_cast<Word>(key) < lookup(row).numbers.size() &&
+                    std::isfinite(value),
+                "bad cell");
+        entries[row - 1].numbers[key] = value;
+    }
     Word create(Word size) {
         require(size && size <= 30 && entries.size() + size + 1 <= 256, "array capacity");
-        auto root = static_cast<Word>(entries.size() + 1);
-        entries.emplace_back();
+        auto root = construct();
         for (Word i = 0; i < size; ++i) {
-            entries.emplace_back().numbers.resize(size);
-            entries[root - 1].children.push_back(static_cast<Word>(entries.size()));
+            auto child = construct();
+            append(root, static_cast<int>(i), child);
+            resize(child, static_cast<int>(size), 0);
         }
         return root;
     }
@@ -55,13 +85,7 @@ class Arrays {
         require(index >= 0 && static_cast<Word>(index) < v.size(), "bad cell index");
         return v[index];
     }
-    void set(Word id, int x, int y, double value) {
-        Word r = row(id, x);
-        require(y >= 0 && static_cast<Word>(y) < entries[r - 1].numbers.size() &&
-                    std::isfinite(value),
-                "bad cell");
-        entries[r - 1].numbers[y] = value;
-    }
+    void set(Word id, int x, int y, double value) { put(row(id, x), y, value); }
 };
 
 struct Reads {

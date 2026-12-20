@@ -1,5 +1,6 @@
 #pragma once
 #include "arrays.hpp"
+#include "chain_slots.hpp"
 #include <iosfwd>
 
 namespace bridge {
@@ -7,11 +8,12 @@ namespace native {
 using Lookup = void *(*)(Word);
 using Condition = bool (*)(void *, void *, void *, double *);
 
-// Borrows the two engine-owned slots for a single DataLoaded callback.
+// Borrows the engine-owned slots for one synchronous operation.
 class Binding {
     Word form{};
     void *quest{}, *script{}, *locals{}, *head{};
-    std::array<void *, 2> slots{};
+    std::array<void *, chain::slots.size()> slots{};
+    bool extended{};
     Condition condition{};
     Binding() = default;
     void *record(Word slot) const;

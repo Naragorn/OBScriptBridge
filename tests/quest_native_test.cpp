@@ -93,12 +93,110 @@ template <class F> void rejectLayout(F mutate) {
     reject([&] { bind(m); });
     assert(m.calls == 0);
 }
+constexpr std::array<Word, 13> expected{1465, 1673, 1694, 1476, 1477, 1478, 1479,
+                                        1480, 1481, 1819, 1735, 1736, 1737};
+static_assert(chain::slots == expected);
+constexpr const char *names[]{"dungeonmap",
+                              "dungeonmapheight",
+                              "dungeonmapevent",
+                              "tunnelx",
+                              "tunnely",
+                              "tunneldirection",
+                              "roomx",
+                              "roomy",
+                              "roomdirection",
+                              "ini_outpost_tunnel_alcove",
+                              "id_dungeon_alcove",
+                              "id_dungeon_empty",
+                              "id_dungeon_alcove_secret"};
+
+struct ChainMemory : Memory {
+    std::array<Block<0x28>, expected.size()> definitions;
+    std::array<Block<0x18>, expected.size()> records;
+    std::array<Block<0x10>, expected.size()> decl, live;
+    ChainMemory() {
+        script.put(0x3c, 1819u);
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            definitions[i].put(0, expected[i]);
+            definitions[i].put(0x18, names[i]);
+            records[i].put(0, expected[i]);
+            definitions[i].bytes[0x10] = records[i].bytes[0x10] = i >= 9;
+            decl[i].put(0, definitions[i].ptr());
+            live[i].put(0, records[i].ptr());
+            if (i) {
+                live[i].put(8, live[i - 1].ptr());
+                decl[i - 1].put(8, decl[i].ptr());
+            }
+        }
+        script.put(0x78, definitions[0].ptr());
+        script.put(0x80, decl[1].ptr());
+        locals.put(0x18, live.back().ptr());
+    }
+};
+bool chainCondition(void *owner, void *target, void *argument, double *out) {
+    auto &memory = *static_cast<ChainMemory *>(active);
+    assert(!owner && target == memory.quest.ptr());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        if (expected[i] == reinterpret_cast<std::uintptr_t>(argument)) {
+            ++memory.calls;
+            std::memcpy(out, memory.records[i].bytes + 8, 8);
+            if (memory.bad)
+                ++*out;
+            return true;
+        }
+    }
+    return false;
+}
+native::Binding bind(ChainMemory &m) {
+    active = &m;
+    return native::Binding::discover(m.handler.ptr(), lookup, chainCondition);
+}
+template <class F> void rejectChain(F mutate) {
+    ChainMemory m;
+    mutate(m);
+    reject([&] { bind(m); });
+    assert(m.calls == 0);
+}
+void checkChain() {
+    ChainMemory m;
+    auto slots = bind(m);
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        assert(slots.read(expected[i]) == 0);
+        slots.write(expected[i], i + 1);
+    }
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        assert(slots.read(expected[i]) == i + 1);
+        slots.write(expected[i], 0);
+    }
+    assert(m.calls == 26);
+    reject([&] { slots.read(1475); });
+    reject([&] { slots.write(1819, 0.1); });
+    m.bad = true;
+    reject([&] { slots.read(1737); });
+    m.bad = false;
+    m.live[10].put(0, m.definitions[10].ptr());
+    reject([&] { slots.write(1735, 13); });
+    rejectChain([](auto &v) { v.script.put(0x3c, 1694u); });
+    rejectChain([](auto &v) { v.script.put(0x3c, 1818u); });
+    rejectChain([](auto &v) { v.definitions[12].bytes[0x10] = 0; });
+    rejectChain([](auto &v) { v.records[12].bytes[0x10] = 0; });
+    rejectChain([](auto &v) { v.records[1].bytes[0x10] = 1; });
+    rejectChain([](auto &v) { v.definitions[9].put(0x18, names[10]); });
+    rejectChain([](auto &v) { v.live[2].put(8, v.live[0].ptr()); });
+    rejectChain([](auto &v) { v.decl.back().put(8, v.decl[1].ptr()); });
+    rejectChain([](auto &v) { v.live[3].put(0, v.definitions[3].ptr()); });
+    rejectChain([](auto &v) { v.records[11].put(0, 1737u); });
+    rejectChain([](auto &v) { v.records[11].put(0, 1738u); });
+}
 } // namespace
 
 int main() {
+    checkChain();
     Memory m;
     auto slots = bind(m);
     assert(slots.id() == 0x02000ed3);
+    reject([&] { slots.read(1673); });
+    reject([&] { slots.write(1737, 14); });
     slots.write(1465, 4294967295.);
     slots.write(1694, 17.);
     assert(slots.read(1465) == 4294967295. && slots.read(1694) == 17.);

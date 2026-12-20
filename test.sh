@@ -24,11 +24,18 @@ fi
 "$work/persist"
 "${CXX:-clang++}" "${flags[@]}" tests/state_test.cpp src/vm.cpp -o "$work/state"
 "$work/state" "$base/pair.bin"
+"${CXX:-clang++}" "${flags[@]}" tests/packed_test.cpp -o "$work/packed"
+"$work/packed"
+python3 tools/chain_fixture.py --esp "$esp" --out "$expanded"
+"${CXX:-clang++}" "${flags[@]}" tests/chain_test.cpp src/chain_vm.cpp src/chain.cpp src/vm.cpp -o "$work/chain"
+"$work/chain" "$expanded"
+"${CXX:-clang++}" "${flags[@]}" tests/chain_walks.cpp src/chain_vm.cpp src/chain.cpp src/vm.cpp -o "$work/walks"
+python3 tests/chain_walks.py "$work/walks" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/arrays_test.cpp -o "$work/arrays"
 "$work/arrays"
 "${CXX:-clang++}" "${flags[@]}" tests/vm_test.cpp src/vm.cpp -o "$work/unit"
 "$work/unit" "$base/pair.bin"
-"${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp src/vm.cpp -lcrypto -o "$work/host"
+"${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp src/chain_vm.cpp src/chain.cpp src/vm.cpp -lcrypto -o "$work/host"
 for variant in base expanded; do
     root=$work/$variant
     nonce=$(openssl rand -hex 16)
@@ -40,6 +47,9 @@ for variant in base expanded; do
     if [[ $variant == expanded ]]; then
         python3 tools/verify_quest.py "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
+        python3 tools/verify_chain.py "$root" --nonce "$nonce" --host
+    else
+        test ! -e "$root/chain.txt"
     fi
     if "$work/host" "$root" 2>/dev/null; then
         echo 'Accepted stale output' >&2
@@ -53,4 +63,14 @@ if "$work/host" "$work/invalid" 2>/dev/null; then
     echo 'Accepted modified bytecode' >&2
     exit 1
 fi
+for name in chain tunnel events; do
+    root="$work/bad-$name"
+    mkdir "$root"
+    cp "$expanded/"{pair.bin,cases.bin,nonce.txt,chain.bin,tunnel.bin,events.bin} "$root/"
+    printf '?' | dd of="$root/$name.bin" conv=notrunc status=none
+    if "$work/host" "$root" 2>/dev/null || test -e "$root/chain.txt"; then
+        echo "Accepted modified $name" >&2
+        exit 1
+    fi
+done
 echo 'Host checks passed'

@@ -1,8 +1,8 @@
 """Generate an inert TES4 quest host for an isolated, private Remastered test.
 
-Read only the two verified slot numbers from the Phase 1 pair metadata. The
-new host creates float locals for handles. No original quest stages, source
-text, script logic or compiler padding are transferred into the output.
+Emit only verified slot names, IDs and types. Use float locals for array
+handles and short locals for chain parameters. The output contains no
+original quest stages, script logic or compiler padding.
 """
 
 import argparse
@@ -10,6 +10,7 @@ import hashlib
 import struct
 from pathlib import Path
 
+import chain_fixture
 import pilot_fixture as pilot
 
 
@@ -26,7 +27,7 @@ def group(tag, form, body):
     return struct.pack("<4sI4sII", b"GRUP", len(child) + 20, tag, 0, 0) + child
 
 
-def encode(terrain, events):
+def encode(terrain, events, *, chain=False):
     if (terrain, events) != (1465, 1694):
         raise ValueError("Unexpected MOO array slot IDs")
     # Two top-level groups and one record in each. The sole master is index 0.
@@ -38,17 +39,24 @@ def encode(terrain, events):
     )
     # A declarations-only script consists of the script-name opcode, no blocks.
     scda = struct.pack("<HH", 0x1D, 0)
+    slots = (
+        chain_fixture.SLOTS
+        if chain
+        else ((terrain, b"dungeonmap", 0), (events, b"dungeonmapevent", 0))
+    )
+    highest = max(index for index, _, _ in slots)
+    source = b"scn OBScriptBridgeQuestScript\r\n" + b"".join(
+        (b"short " if kind else b"float ") + name + b"\r\n" for _, name, kind in slots
+    )
     script = (
         field(b"EDID", b"OBScriptBridgeQuestScript\0")
-        + field(b"SCHR", struct.pack("<5I", 0, 0, len(scda), events, 1))
+        + field(b"SCHR", struct.pack("<5I", 0, 0, len(scda), highest, 1))
         + field(b"SCDA", scda)
-        + field(
-            b"SCTX",
-            b"scn OBScriptBridgeQuestScript\r\nfloat dungeonmap\r\nfloat dungeonmapevent\r\n",
-        )
+        + field(b"SCTX", source)
     )
-    for index, name in ((terrain, b"dungeonmap\0"), (events, b"dungeonmapevent\0")):
-        script += field(b"SLSD", struct.pack("<I20x", index)) + field(b"SCVR", name)
+    for index, name, kind in slots:
+        script += field(b"SLSD", struct.pack("<I12xB7x", index, kind))
+        script += field(b"SCVR", name + b"\0")
     quest = (
         field(b"EDID", b"OBScriptBridgeQuest\0")
         + field(b"SCRI", struct.pack("<I", pilot.QUEST_SCRIPT))
@@ -62,9 +70,9 @@ def encode(terrain, events):
 
 
 def with_storage(esp):
-    """Add a storage quest without changing either Phase 2 record."""
-    if esp != encode(1465, 1694):
-        raise ValueError("Expected the original two-record probe")
+    """Add a storage quest without changing the selected host."""
+    if esp not in (encode(1465, 1694), encode(1465, 1694, chain=True)):
+        raise ValueError("Expected a known two-record probe")
     names = [f"v{i}".encode() for i in range(1, 1807)]
     script_name = b"OBScriptBridgeStorageScript"
     source = (
@@ -104,10 +112,13 @@ def with_storage(esp):
     return bytes(output)
 
 
-def generate(data):
+def generate(data, *, chain=False):
     pair = pilot.extract(data)
     terrain, events = struct.unpack_from("<II", pair, 8)
-    return encode(terrain, events)
+    if chain:
+        scripts = chain_fixture.select(pilot.records(data))
+        chain_fixture.check_slots(scripts[pilot.QUEST_SCRIPT])
+    return encode(terrain, events, chain=chain)
 
 
 def write_private(directory, payload):
@@ -125,9 +136,12 @@ def main():
     parser.add_argument(
         "--storage", action="store_true", help="Include the private Phase 3 save quest"
     )
+    parser.add_argument(
+        "--chain", action="store_true", help="Include all thirteen Phase 4 quest slots"
+    )
     args = parser.parse_args()
     try:
-        payload = generate(args.esp.read_bytes())
+        payload = generate(args.esp.read_bytes(), chain=args.chain)
         if args.storage:
             payload = with_storage(payload)
         path = write_private(args.out, payload)

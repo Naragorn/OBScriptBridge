@@ -6,15 +6,42 @@
 namespace bridge::native {
 namespace {
 static_assert(sizeof(void *) == 8 && sizeof(double) == 8);
-constexpr Word mapSlot = 1465, eventSlot = 1694;
+constexpr Word mapSlot = chain::slots[0], eventSlot = chain::slots[2], maxSlot = chain::slots[9];
+constexpr std::array slotNames{"dungeonmap",
+                               "dungeonmapheight",
+                               "dungeonmapevent",
+                               "tunnelx",
+                               "tunnely",
+                               "tunneldirection",
+                               "roomx",
+                               "roomy",
+                               "roomdirection",
+                               "ini_outpost_tunnel_alcove",
+                               "id_dungeon_alcove",
+                               "id_dungeon_empty",
+                               "id_dungeon_alcove_secret"};
+static_assert(slotNames.size() == chain::slots.size());
+using Records = std::array<void *, chain::slots.size()>;
 constexpr char fileName[] = "OBScriptBridge.esp";
 constexpr char questName[] = "OBScriptBridgeQuest";
 
 // The plugin verifies the executable digest before registration. All offsets
 // and their independent checks are documented in QUEST_NATIVE.md.
-std::size_t slotIndex(Word slot) {
-    require(slot == mapSlot || slot == eventSlot, "unexpected native quest slot");
-    return slot == mapSlot ? 0 : 1;
+std::size_t slotIndex(Word slot, bool extended) {
+    if (!extended) {
+        require(slot == mapSlot || slot == eventSlot, "unexpected native quest slot");
+        return slot == mapSlot ? 0 : 2;
+    }
+    // Lookup is constant-time even when revalidating all links on every read.
+    static constexpr auto indices = [] {
+        std::array<std::uint8_t, maxSlot - mapSlot + 1> result{};
+        for (std::size_t i = 0; i < chain::slots.size(); ++i)
+            result[chain::slots[i] - mapSlot] = static_cast<std::uint8_t>(i + 1);
+        return result;
+    }();
+    const auto key = slot - mapSlot;
+    require(key < indices.size() && indices[key] != 0, "unexpected native quest slot");
+    return indices[key] - 1;
 }
 
 Word loadPrefix(void *handler) {
@@ -32,16 +59,16 @@ Word loadPrefix(void *handler) {
     return index << 24;
 }
 
-std::array<void *, 2> records(void *node, bool definitions) {
-    std::array<void *, 2> result{};
-    for (int i = 0; i < 2; ++i) {
+Records records(void *node, bool definitions, bool extended) {
+    Records result{};
+    const auto count = extended ? result.size() : 2;
+    for (std::size_t i = 0; i < count; ++i) {
         auto *item = pointer(node, 0);
-        const auto index = slotIndex(field<Word>(item, 0));
-        require(!result[index] && field<unsigned char>(item, 0x10) == 0,
-                "duplicate or integer quest variable");
+        const auto index = slotIndex(field<Word>(item, 0), extended);
+        require(!result[index] && field<unsigned char>(item, 0x10) == (index >= 9 ? 1 : 0),
+                "duplicate or mistyped quest variable");
         if (definitions)
-            require(named(pointer(item, 0x18), index ? "dungeonmapevent" : "dungeonmap"),
-                    "wrong native slot name");
+            require(named(pointer(item, 0x18), slotNames[index]), "wrong native slot name");
         result[index] = item;
         node = pointer(node, 8);
     }
@@ -75,27 +102,29 @@ Binding Binding::discover(void *handler, Lookup lookup, Condition readVariable) 
     out.script = lookup(prefix | 0xed4);
     checkForm(out.script, prefix | 0xed4, 0x0d);
     require(pointer(out.quest, 0x38) == out.script, "wrong attached quest script");
+    out.extended = field<Word>(out.script, 0x3c) == maxSlot;
     require(field<Word>(out.script, 0x34) == 0 && field<Word>(out.script, 0x38) == 4 &&
-                field<Word>(out.script, 0x3c) == eventSlot &&
+                (out.extended || field<Word>(out.script, 0x3c) == eventSlot) &&
                 field<unsigned char>(out.script, 0x40) == 1 &&
                 field<Word>(pointer(out.script, 0x50), 0) == 0x1d,
             "unexpected native quest script body");
-    const auto definitions = records(static_cast<char *>(out.script) + 0x78, true);
+    const auto definitions = records(static_cast<char *>(out.script) + 0x78, true, out.extended);
     out.locals = pointer(out.quest, 0xb0);
     require(out.locals && pointer(out.locals, 0) == out.script, "missing attached quest locals");
     out.head = pointer(out.locals, 0x18);
-    out.slots = records(out.head, false);
-    for (auto *slot : out.slots)
-        require(slot != definitions[0] && slot != definitions[1], "template used as live variable");
+    out.slots = records(out.head, false, out.extended);
+    // Each list has a unique record per ID, so any shared pointer must have the same index.
+    for (std::size_t i = 0; i < out.slots.size(); ++i)
+        require(!out.slots[i] || out.slots[i] != definitions[i], "template used as live variable");
     out.condition = readVariable;
     return out;
 }
 
 void *Binding::record(Word slot) const {
-    auto *item = slots[slotIndex(slot)];
+    auto *item = slots[slotIndex(slot, extended)];
     require(pointer(quest, 0xb0) == locals && pointer(quest, 0x38) == script &&
                 pointer(locals, 0) == script && pointer(locals, 0x18) == head &&
-                records(head, false) == slots,
+                records(head, false, extended) == slots,
             "native quest binding changed");
     return item;
 }
@@ -110,7 +139,7 @@ double Binding::read(Word slot) const {
 }
 void Binding::write(Word slot, double value) {
     require(value >= 0 && value <= 0xffffffffu && value == static_cast<Word>(value),
-            "invalid native array handle");
+            "invalid native quest value");
     auto *item = static_cast<char *>(record(slot));
     std::memcpy(item + 8, &value, sizeof(value));
 }

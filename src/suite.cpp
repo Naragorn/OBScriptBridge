@@ -1,4 +1,5 @@
 #include "suite.hpp"
+#include "chain.hpp"
 #include "fixture.hpp"
 #include "live.hpp"
 #include <bit>
@@ -78,6 +79,27 @@ void replay(Reader &input, Word n, const Pair &pair, Arrays &arrays, QuestArrays
     }
     input.end();
 }
+void checkChain(const fs::path &root, const std::string &id, Word pid, const Pair &pair,
+                QuestSlots &slots) {
+    auto bank = root / "chain.bin", moves = root / "tunnel.bin", ids = root / "events.bin";
+    auto proof = root / "chain.txt";
+    require(!fs::exists(proof), "previous chain trace");
+    if (!fs::exists(bank) && !fs::exists(moves) && !fs::exists(ids))
+        return;
+    auto raw = read(bank, 8419), tunnel = read(moves, 593), events = read(ids, 45);
+    require(
+        digest(raw) == "fb3baa2eb99e776ddfea24b533d146c530965b0fb2e1c931512bdcd5d1556203" &&
+            digest(tunnel) == "b88e52fdda2ed91d63ffd03ea4664d0a7c746460a74236ece9fc28449bedd10e" &&
+            digest(events) == "6caff5d90d0049a7614ea5376e11a9cd01f9c24ce24dc24c9d2fb8f4f18914b9",
+        "unexpected chain bytecode");
+    auto program = chain::decode(raw, tunnel, events, pair);
+    std::ofstream out;
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out.open(proof, std::ios::binary);
+    out << "CHAIN4 " << id << " " << pid << " " << slots.id() << " ";
+    chain::exercise(program, pair, slots, out);
+    out.close();
+}
 } // namespace
 std::string hashFile(const fs::path &path, std::size_t limit) {
     return digest(read(path, limit));
@@ -124,5 +146,6 @@ void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlot
     log.close();
     out << "PASS " << n << "\n";
     out.close();
+    checkChain(root, id, pid, pair, slots);
 }
 } // namespace bridge
