@@ -96,6 +96,12 @@ template <class F> void rejectLayout(F mutate) {
 constexpr std::array<Word, 13> expected{1465, 1673, 1694, 1476, 1477, 1478, 1479,
                                         1480, 1481, 1819, 1735, 1736, 1737};
 static_assert(chain::slots == expected);
+constexpr std::array<Word, 63> generatorIds{
+    1465, 1673, 1694, 1476, 1477, 1478, 1479, 1480, 1481, 1819, 1735, 1736, 1737, 1674, 1675, 1676,
+    1706, 1677, 1678, 58,   1483, 1679, 1680, 1687, 1688, 1695, 1696, 1697, 1698, 1699, 1700, 1701,
+    1708, 1709, 1710, 1711, 1714, 1715, 1716, 1721, 1722, 1723, 1724, 1725, 1726, 1731, 1732, 1733,
+    1734, 1740, 1741, 1742, 1747, 1748, 1762, 1763, 1793, 1794, 1795, 1796, 1818, 1828, 1739};
+static_assert(generator::slots == generatorIds);
 constexpr const char *names[]{"dungeonmap",
                               "dungeonmapheight",
                               "dungeonmapevent",
@@ -108,19 +114,71 @@ constexpr const char *names[]{"dungeonmap",
                               "ini_outpost_tunnel_alcove",
                               "id_dungeon_alcove",
                               "id_dungeon_empty",
-                              "id_dungeon_alcove_secret"};
+                              "id_dungeon_alcove_secret",
+                              "outposttileid",
+                              "outposttileangle",
+                              "outposttileheight",
+                              "dungeongates",
+                              "outpoststatic",
+                              "outpoststaticchance",
+                              "ini_debug",
+                              "tunneldiggers",
+                              "ini_outpost_tiles_total_min",
+                              "ini_outpost_tiles_total_max",
+                              "currenttilestotal",
+                              "currenttilesnoroom",
+                              "ini_outpost_tunnel_default_min",
+                              "ini_outpost_tunnel_room",
+                              "ini_outpost_tunnel_split",
+                              "ini_outpost_tunnel_corner",
+                              "ini_outpost_tunnel_stairs",
+                              "ini_outpost_tunnel_distance",
+                              "ini_outpost_tunnel_end_room",
+                              "currentdungeongate",
+                              "currentgatedigger",
+                              "currentgatex",
+                              "currentgatey",
+                              "currentgateactivatorx",
+                              "currentgateactivatory",
+                              "currentgatestatus",
+                              "id_dungeon_door",
+                              "id_dungeon_teleporter_blue",
+                              "id_dungeon_teleporter_marker",
+                              "id_dungeon_teleporter_red",
+                              "id_dungeon_gate",
+                              "id_dungeon_lever",
+                              "id_dungeon_keyhole_bronze",
+                              "id_dungeon_keyhole_iron",
+                              "id_dungeon_keyhole_silver",
+                              "id_dungeon_keyhole_gold",
+                              "ini_outpost_levels_max",
+                              "currentdungeonlevel",
+                              "ini_outpost_tunnel_new_extended",
+                              "currentgateplatex",
+                              "currentgateplatey",
+                              "id_dungeon_plate",
+                              "id_dungeon_actor",
+                              "id_dungeon_treasure_bronze",
+                              "id_dungeon_treasure_iron",
+                              "id_dungeon_treasure_silver",
+                              "id_dungeon_treasure_gold",
+                              "ini_outpost_tunnel_gate",
+                              "id_dungeon_reserved",
+                              "dungeondoorwaystotal"};
+static_assert(std::size(names) == generatorIds.size());
 
-struct ChainMemory : Memory {
-    std::array<Block<0x28>, expected.size()> definitions;
-    std::array<Block<0x18>, expected.size()> records;
-    std::array<Block<0x10>, expected.size()> decl, live;
-    ChainMemory() {
-        script.put(0x3c, 1819u);
-        for (std::size_t i = 0; i < expected.size(); ++i) {
-            definitions[i].put(0, expected[i]);
+template <std::size_t N> struct SparseMemory : Memory {
+    std::array<Block<0x28>, N> definitions;
+    std::array<Block<0x18>, N> records;
+    std::array<Block<0x10>, N> decl, live;
+    SparseMemory() {
+        script.put(0x3c, N == expected.size() ? 1819u : 1828u);
+        for (std::size_t i = 0; i < N; ++i) {
+            definitions[i].put(0, generatorIds[i]);
             definitions[i].put(0x18, names[i]);
-            records[i].put(0, expected[i]);
-            definitions[i].bytes[0x10] = records[i].bytes[0x10] = i >= 9;
+            records[i].put(0, generatorIds[i]);
+            const bool scalar = (i >= 9 && i < 13) || i >= 19;
+            definitions[i].bytes[0x10] = records[i].bytes[0x10] = scalar;
             decl[i].put(0, definitions[i].ptr());
             live[i].put(0, records[i].ptr());
             if (i) {
@@ -133,11 +191,15 @@ struct ChainMemory : Memory {
         locals.put(0x18, live.back().ptr());
     }
 };
+using ChainMemory = SparseMemory<expected.size()>;
+using GeneratorMemory = SparseMemory<generatorIds.size()>;
+
+template <std::size_t N>
 bool chainCondition(void *owner, void *target, void *argument, double *out) {
-    auto &memory = *static_cast<ChainMemory *>(active);
+    auto &memory = *static_cast<SparseMemory<N> *>(active);
     assert(!owner && target == memory.quest.ptr());
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        if (expected[i] == reinterpret_cast<std::uintptr_t>(argument)) {
+    for (std::size_t i = 0; i < N; ++i) {
+        if (generatorIds[i] == reinterpret_cast<std::uintptr_t>(argument)) {
             ++memory.calls;
             std::memcpy(out, memory.records[i].bytes + 8, 8);
             if (memory.bad)
@@ -147,9 +209,9 @@ bool chainCondition(void *owner, void *target, void *argument, double *out) {
     }
     return false;
 }
-native::Binding bind(ChainMemory &m) {
+template <std::size_t N> native::Binding bind(SparseMemory<N> &m) {
     active = &m;
-    return native::Binding::discover(m.handler.ptr(), lookup, chainCondition);
+    return native::Binding::discover(m.handler.ptr(), lookup, chainCondition<N>);
 }
 template <class F> void rejectChain(F mutate) {
     ChainMemory m;
@@ -170,6 +232,8 @@ void checkChain() {
     }
     assert(m.calls == 26);
     reject([&] { slots.read(1475); });
+    reject([&] { slots.read(1674); });
+    reject([&] { slots.write(58, 1); });
     reject([&] { slots.write(1819, 0.1); });
     m.bad = true;
     reject([&] { slots.read(1737); });
@@ -177,6 +241,7 @@ void checkChain() {
     m.live[10].put(0, m.definitions[10].ptr());
     reject([&] { slots.write(1735, 13); });
     rejectChain([](auto &v) { v.script.put(0x3c, 1694u); });
+    rejectChain([](auto &v) { v.script.put(0x3c, 1828u); });
     rejectChain([](auto &v) { v.script.put(0x3c, 1818u); });
     rejectChain([](auto &v) { v.definitions[12].bytes[0x10] = 0; });
     rejectChain([](auto &v) { v.records[12].bytes[0x10] = 0; });
@@ -188,9 +253,47 @@ void checkChain() {
     rejectChain([](auto &v) { v.records[11].put(0, 1737u); });
     rejectChain([](auto &v) { v.records[11].put(0, 1738u); });
 }
+template <class F> void rejectGenerator(F mutate) {
+    GeneratorMemory m;
+    mutate(m);
+    reject([&] { bind(m); });
+    assert(m.calls == 0);
+}
+void checkGenerator() {
+    GeneratorMemory m;
+    auto slots = bind(m);
+    for (auto id : generatorIds) {
+        assert(slots.read(id) == 0);
+        slots.write(id, id);
+    }
+    for (auto id : generatorIds) {
+        assert(slots.read(id) == id);
+        slots.write(id, 0);
+    }
+    assert(m.calls == 126);
+    for (Word bad : {0u, 57u, 1482u, 1797u, 1829u, 0xffffffffu})
+        reject([&] { slots.read(bad); });
+    m.bad = true;
+    reject([&] { slots.read(1828); });
+    m.bad = false;
+    m.live[19].put(0, m.definitions[19].ptr());
+    reject([&] { slots.write(58, 1); });
+    rejectGenerator([](auto &v) { v.script.put(0x3c, 1819u); });
+    rejectGenerator([](auto &v) { v.script.put(0x3c, 1829u); });
+    rejectGenerator([](auto &v) { v.definitions[16].bytes[0x10] = 1; });
+    rejectGenerator([](auto &v) { v.records[13].bytes[0x10] = 1; });
+    rejectGenerator([](auto &v) { v.records[19].bytes[0x10] = 0; });
+    rejectGenerator([](auto &v) { v.definitions.back().put(0x18, "id_dungeon_actor"); });
+    rejectGenerator([](auto &v) { v.live[18].put(8, v.live[16].ptr()); });
+    rejectGenerator([](auto &v) { v.live[0].put(8, v.live[19].ptr()); });
+    rejectGenerator([](auto &v) { v.live[13].put(0, v.definitions[13].ptr()); });
+    rejectGenerator([](auto &v) { v.records[19].put(0, 1694u); });
+    rejectGenerator([](auto &v) { v.records[19].put(0, 1797u); });
+}
 } // namespace
 
 int main() {
+    checkGenerator();
     checkChain();
     Memory m;
     auto slots = bind(m);

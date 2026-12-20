@@ -52,10 +52,10 @@ def select(rows):
     return selected
 
 
-def check_slots(parts):
+def check_slots(parts, slots=SLOTS):
     """Check all used slots and reject additional aliases by name or ID."""
-    by_id = {number: (name, kind) for number, name, kind in SLOTS}
-    names = {name for _, name, _ in SLOTS}
+    by_id = {number: (name, kind) for number, name, kind in slots}
+    names = {name for _, name, _ in slots}
     found = set()
     for i, (tag, data) in enumerate(parts):
         if tag == b"SCVR" and (

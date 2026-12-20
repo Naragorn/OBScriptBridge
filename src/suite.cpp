@@ -1,6 +1,7 @@
 #include "suite.hpp"
 #include "chain.hpp"
 #include "fixture.hpp"
+#include "generator.hpp"
 #include "live.hpp"
 #include <bit>
 #include <fstream>
@@ -83,8 +84,10 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
                 QuestSlots &slots) {
     auto bank = root / "chain.bin", moves = root / "tunnel.bin", ids = root / "events.bin";
     auto proof = root / "chain.txt";
+    auto input = root / "generator.bin", output = root / "generator.txt";
+    require(!fs::exists(output), "previous generator trace");
     require(!fs::exists(proof), "previous chain trace");
-    if (!fs::exists(bank) && !fs::exists(moves) && !fs::exists(ids))
+    if (!fs::exists(bank) && !fs::exists(moves) && !fs::exists(ids) && !fs::exists(input))
         return;
     auto raw = read(bank, 8419), tunnel = read(moves, 593), events = read(ids, 45);
     require(
@@ -98,6 +101,16 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
     out.open(proof, std::ios::binary);
     out << "CHAIN4 " << id << " " << pid << " " << slots.id() << " ";
     chain::exercise(program, pair, slots, out);
+    out.close();
+    if (!fs::exists(input))
+        return;
+    auto payload = read(input, 18436);
+    require(digest(payload) == "7da345b495943af901ca52912684cac88dae42b50f35faacb0a09b9b998b0b55",
+            "unexpected generator bytecode");
+    auto generatorProgram = generator::decode(payload, raw, program);
+    out.open(output, std::ios::binary);
+    out << "GEN5 " << id << " " << pid << " " << slots.id() << " ";
+    generator::exercise(generatorProgram, pair, slots, out);
     out.close();
 }
 } // namespace

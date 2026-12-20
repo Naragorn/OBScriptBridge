@@ -1,6 +1,7 @@
 #pragma once
 #include "vm.hpp"
 #include <cmath>
+#include <map>
 #include <vector>
 
 namespace bridge {
@@ -22,8 +23,10 @@ class Arrays {
     struct Entry {
         std::vector<Word> children;
         std::vector<double> numbers;
+        Word mapIndex{};
     };
     std::vector<Entry> entries;
+    std::vector<std::map<int, int>> maps;
     const Entry &lookup(Word id) const {
         if (!id || id > entries.size())
             throw InvalidHandle("unknown array ID");
@@ -36,22 +39,43 @@ class Arrays {
         entries.emplace_back();
         return static_cast<Word>(entries.size());
     }
+    Word constructMap() {
+        auto id = construct();
+        maps.emplace_back();
+        entries[id - 1].mapIndex = static_cast<Word>(maps.size());
+        return id;
+    }
+    bool isMap(Word id) const { return lookup(id).mapIndex != 0; }
+    const std::map<int, int> &numeric(Word id) const {
+        auto key = lookup(id).mapIndex;
+        require(key, "expected numeric map");
+        return maps[key - 1];
+    }
+    bool hasKey(Word id, int key) const { return numeric(id).contains(key); }
+    void putKey(Word id, int key, int value) {
+        auto index = lookup(id).mapIndex;
+        require(index, "expected numeric map");
+        maps[index - 1].insert_or_assign(key, value);
+    }
     int packedSize(Word id) const {
         if (!id || id > entries.size())
             return -1;
         const auto &entry = lookup(id);
+        require(!entry.mapIndex, "expected packed array");
         return static_cast<int>(entry.children.size() + entry.numbers.size());
     }
     // Only the append form of packed child assignment is needed by this initializer.
     void append(Word parent, int key, Word child) {
         const auto &entry = lookup(parent);
-        require(parent != child && lookup(child).children.empty() && entry.numbers.empty() &&
-                    key >= 0 && key < 30 && static_cast<Word>(key) == entry.children.size(),
+        require(!entry.mapIndex && !isMap(child) && parent != child &&
+                    lookup(child).children.empty() && entry.numbers.empty() && key >= 0 &&
+                    key < 30 && static_cast<Word>(key) == entry.children.size(),
                 "invalid child append");
         entries[parent - 1].children.push_back(child);
     }
     void resize(Word row, int length, double pad) {
-        require(lookup(row).children.empty() && length >= 0 && length <= 30 && std::isfinite(pad),
+        require(!isMap(row) && lookup(row).children.empty() && length >= 0 && length <= 30 &&
+                    std::isfinite(pad),
                 "invalid numeric resize");
         entries[row - 1].numbers.resize(length, pad);
     }

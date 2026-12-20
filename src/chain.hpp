@@ -6,6 +6,9 @@
 #include <ostream>
 #include <string_view>
 
+namespace bridge::generator {
+struct Runtime;
+}
 namespace bridge::chain {
 struct Program {
     Function init, tunnel, events, alcove;
@@ -15,6 +18,7 @@ Program decode(Bytes chain, Bytes tunnel, Bytes events, const Pair &pair);
 struct Trace {
     int constructs{}, resizes{}, draws{}, direction{}, writes{};
     Result sides{};
+    int result{};
 };
 struct Snapshot {
     std::array<Word, 99> ids{};
@@ -27,7 +31,9 @@ struct Session {
     QuestSlots &host;
     Arrays arrays;
     QuestArrays quest;
-    Session(const Pair &p, QuestSlots &h) : pair(p), host(h), quest(p, h, arrays) {}
+    generator::Runtime *runtime;
+    Session(const Pair &p, QuestSlots &h, generator::Runtime *r = nullptr)
+        : pair(p), host(h), quest(p, h, arrays), runtime(r) {}
     Word root(Word slot) const;
     double cell(Word slot, int x, int y) const { return arrays.get(arrays.row(root(slot), x), y); }
     Snapshot inspect(bool requireZero) const;
@@ -37,8 +43,8 @@ struct Session {
 
 // The fixture must start unused. Restore every slot, even if a script or an
 // individual readback fails. The registry must stay alive until restoration.
-template <class F> void transaction(QuestSlots &host, F work) {
-    for (auto id : slots)
+template <class F> void transaction(QuestSlots &host, F work, std::span<const Word> ids = slots) {
+    for (auto id : ids)
         require(host.read(id) == 0, "chain quest already in use");
     std::exception_ptr failure;
     try {
@@ -46,7 +52,7 @@ template <class F> void transaction(QuestSlots &host, F work) {
     } catch (...) {
         failure = std::current_exception();
     }
-    for (auto id : slots) {
+    for (auto id : ids) {
         try {
             host.write(id, 0);
             require(host.read(id) == 0, "chain slot not restored");

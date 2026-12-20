@@ -1,5 +1,6 @@
 #include "chain.hpp"
 #include "frame.hpp"
+#include "generator.hpp"
 #include <algorithm>
 #include <string_view>
 
@@ -13,13 +14,15 @@ int integer(double value) {
             "expected short value");
     return static_cast<int>(value);
 }
-size_t indexOf(Word slot) {
-    auto it = std::find(slots.begin(), slots.end(), slot);
-    require(it != slots.end(), "unknown chain slot");
-    return it - slots.begin();
+bool arraySlot(const Session &s, Word slot) {
+    std::span<const Word> ids = slots;
+    if (s.runtime)
+        ids = generator::slots;
+    require(std::find(ids.begin(), ids.end(), slot) != ids.end(), "unknown chain slot");
+    return generator::isArray(slot);
 }
 
-enum class Kind { number, local, scalar, root, child, cell, constructed };
+enum class Kind { number, local, scalar, root, child, cell, key, constructed };
 struct Value {
     Kind kind;
     int data;
@@ -52,7 +55,12 @@ struct Machine {
     std::span<const int> rolls;
     Trace trace{};
 
-    Word questRef() const { return f.script.id == initializer ? 4 : 1; }
+    unsigned nesting{};
+    Word questRef() const {
+        if (f.script.id == initializer)
+            return 4;
+        return f.script.id == generator::tiles ? 2 : 1;
+    }
     int number(Value v) {
         switch (v.kind) {
         case Kind::number:
@@ -75,7 +83,9 @@ struct Machine {
     }
     Value subscript(Value v, int key) const {
         auto id = array(v);
-        bool parent = v.kind == Kind::root && indexOf(v.data) < 3;
+        if (s.arrays.isMap(id))
+            return {Kind::key, static_cast<int>(id), key};
+        bool parent = v.kind == Kind::root && (v.data == 1465 || v.data == 1673 || v.data == 1694);
         return {parent ? Kind::child : Kind::cell, static_cast<int>(id), key};
     }
     Value variable(Reader &in) const {
@@ -83,7 +93,7 @@ struct Machine {
         if (type == 1 && !ref)
             return {Kind::local, static_cast<int>(slot)};
         require(ref == questRef(), "wrong quest reference");
-        bool root = indexOf(slot) < 9;
+        bool root = arraySlot(s, slot);
         require(type == (root ? 3u : 1u), "wrong variable type");
         return {root ? Kind::root : Kind::scalar, static_cast<int>(slot)};
     }
@@ -106,6 +116,9 @@ struct Machine {
         else if (target.kind == Kind::cell) {
             s.arrays.put(target.data, target.key, n);
             ++trace.writes;
+        } else if (target.kind == Kind::key) {
+            s.arrays.putKey(target.data, target.key, n);
+            ++trace.writes;
         } else
             throw Error("invalid assignment");
     }
@@ -122,21 +135,48 @@ struct Machine {
             args.end();
             return constant(s.arrays.packedSize(array(ref)));
         }
-        require(op == 0x1766 && args.u16() == 1 && args.u16() == 5, "expected ar_Construct Array");
-        for (char c : std::string_view("Array"))
-            args.expect(c);
+        if (op == 0x1874) {
+            require(s.runtime, "missing map context");
+            args.expect(2);
+            auto id = array(extended(args.field()));
+            auto key = number(extended(args.field()));
+            args.end();
+            bool present = s.arrays.hasKey(id, key);
+            if (!present)
+                ++s.runtime->counters.misses;
+            return constant(present);
+        }
+        require(op == 0x1766 && args.u16() == 1, "expected ar_Construct");
+        auto text = args.take(args.u16());
+        std::string_view kind(reinterpret_cast<const char *>(text.data()), text.size());
+        require(kind == "Array" || (s.runtime && kind == "Map"), "unsupported array kind");
         args.end();
         ++trace.constructs;
-        return {Kind::constructed, static_cast<int>(s.arrays.construct())};
+        auto id = kind == "Map" ? s.arrays.constructMap() : s.arrays.construct();
+        return {Kind::constructed, static_cast<int>(id)};
     }
     static int binary(Word op, int left, int right) {
         switch (op) {
+        case 0x01:
+            return left || right;
         case 0x02:
             return left && right;
         case 0x04:
             return left == right;
         case 0x05:
             return left != right;
+        case 0x06:
+            return left > right;
+        case 0x07:
+            return left < right;
+        case 0x09:
+            return left <= right;
+        case 0x0b:
+            return left & right;
+        case 0x0c:
+        case 0x0d:
+            require(left >= 0 && right >= 0 && right <= 15, "invalid shift");
+            return integer(op == 0x0c ? left << right : left >> right);
         case 0x0a:
             return left | right;
         case 0x0e:
@@ -155,6 +195,8 @@ struct Machine {
                 st.push(variable(in));
             else if (op == 'B')
                 st.push(constant(in.byte()));
+            else if (op == 'I')
+                st.push(constant(integer(in.u16())));
             else if (op == 'X')
                 st.push(nested(in));
             else if (op == 0x14)
@@ -186,33 +228,59 @@ struct Machine {
         ++trace.resizes;
     }
     int invoke(Reader &in) {
-        require(f.script.id == alcove && !trace.direction, "unexpected nested call");
         in.expect(1);
         auto target = in.field();
         target.expect('R');
-        require(target.u16() == 2 && f.script.ref == s.pair.caller.id, "wrong sides reference");
+        Word ref = target.u16();
         target.end();
-        in.expect(3);
-        int x = number(extended(in.field()));
-        int y = number(extended(in.field()));
-        int dir = number(extended(in.field()));
-        require(dir != 0, "invalid sides direction");
-        trace.direction = dir;
-        trace.sides = run(s.pair, {x, y, dir}, s.quest);
-        return trace.sides.value;
+        auto count = in.byte();
+        std::array<int, 5> arguments{};
+        require(count <= arguments.size(), "call argument limit");
+        for (Word i = 0; i < count; ++i)
+            arguments[i] = number(extended(in.field()));
+        in.end();
+        if (f.script.id == alcove) {
+            require(!trace.direction && count == 3 && ref == 2 && f.script.ref == s.pair.caller.id,
+                    "wrong sides reference");
+            auto dir = arguments[2];
+            require(dir != 0, "invalid sides direction");
+            trace.direction = dir;
+            trace.sides = run(s.pair, {arguments[0], arguments[1], dir}, s.quest);
+            return trace.sides.value;
+        }
+        require(s.runtime && nesting < 8, "unexpected nested call");
+        auto &script = s.runtime->scripts.lookup(f.script.id, ref);
+        if (f.script.id == generator::scheduler && script.id == generator::parent) {
+            require(count == 2 && arguments[0] == 1, "unexpected digger");
+            auto d = arguments[1];
+            require(d == 1 || d == 2 || d == 4 || d == 8, "unexpected tunnel direction");
+            s.runtime->route.push_back(static_cast<char>('0' + d));
+        }
+        Machine child{s, Frame{script}, {}};
+        child.nesting = nesting + 1;
+        child.execute({script.code}, std::span(arguments).first(count));
+        return child.trace.result;
     }
     int command(Word op, Reader args) {
         int result;
         if (op == 0x1769) {
             args.expect(1);
             result = number(extended(args.field()));
+        } else if (op == 0x1767) {
+            args.expect(1);
+            result = s.arrays.packedSize(array(extended(args.field())));
         } else if (op == 0x1883)
             result = invoke(args);
         else {
-            require(op == 0x104d && !rolls.empty(), "missing percent input or bad command");
-            result = rolls.front();
+            require(op == 0x104d, "unsupported classic command");
+            if (s.runtime)
+                result = s.runtime->percent(f.script.id, trace.draws);
+            else {
+                require(!rolls.empty(), "missing percent input");
+                result = rolls.front();
+                rolls = rolls.subspan(1);
+            }
             require(result >= 0 && result < 100, "invalid percent input");
-            rolls = rolls.subspan(1);
             ++trace.draws;
         }
         args.end();
@@ -223,10 +291,24 @@ struct Machine {
         case '=':
             in.expect('=');
             return a == b;
+        case '!':
+            in.expect('=');
+            return a != b;
+        case '&':
+            in.expect('&');
+            return a && b;
+        case '|':
+            in.expect('|');
+            return a || b;
+        case '*':
+            return integer(a * b);
         case '<':
-            return a < b;
         case '>':
-            return a > b;
+            if (in.more() && in.tail.front() == '=') {
+                in.expect('=');
+                return op == '<' ? a <= b : a >= b;
+            }
+            return op == '<' ? a < b : a > b;
         case '+':
             return integer(a + b);
         case '-':
@@ -247,12 +329,14 @@ struct Machine {
                 require(in.u16() == questRef(), "wrong scalar quest");
                 in.expect('s');
                 auto id = in.u16();
-                require(indexOf(id) >= 9, "not a scalar");
+                require(!arraySlot(s, id), "not a scalar");
                 st.push(constant(integer(s.host.read(id))));
             } else if (op == 'X') {
                 auto cmd = in.u16();
                 st.push(constant(command(cmd, {in.take(in.u16())})));
-            } else if (op >= '0' && op <= '9') {
+            } else if (op == '~')
+                st.push(constant(integer(-number(st.pop()))));
+            else if (op >= '0' && op <= '9') {
                 int n = op - '0';
                 while (in.more() && in.tail.front() >= '0' && in.tail.front() <= '9')
                     n = integer(n * 10 + int(in.byte()) - '0');
@@ -271,11 +355,11 @@ struct Machine {
             f.local(slot) = expression(line);
             return;
         }
-        require(f.script.id == eventIds && op == 'r' && line.u16() == 1,
+        require((s.runtime || f.script.id == eventIds) && op == 'r' && line.u16() == questRef(),
                 "unexpected set destination");
         line.expect('s');
         Word slot = line.u16();
-        require(indexOf(slot) >= 10, "unexpected event ID slot");
+        require(!arraySlot(s, slot) && (s.runtime || slot != 1819), "invalid scalar destination");
         int n = expression(line);
         s.host.write(slot, n);
         require(s.host.read(slot) == n, "event code readback");
@@ -301,8 +385,42 @@ struct Machine {
         require(!depth && next >= 0x17 && next <= 0x19, "invalid branch target");
         return body;
     }
+    struct Loops {
+        struct Loop {
+            Reader start;
+            Word end;
+            unsigned depth;
+        };
+        std::array<Loop, 2> frames{};
+        unsigned count{};
+    };
+    void loop(Loops &loops, Word op, Reader start, Reader &line, Reader &body, unsigned depth) {
+        require(s.runtime && f.script.id == generator::scheduler, "unexpected loop");
+        auto offset = f.script.code.size() - body.tail.size();
+        if (op == 0x176c) {
+            require(loops.count, "unpaired loop");
+            auto loop = loops.frames[--loops.count];
+            require(loop.end == offset && loop.depth == depth, "wrong loop boundary");
+            body = loop.start;
+            return;
+        }
+        Word end = line.u32();
+        require(loops.count < loops.frames.size() && end >= offset + 4 &&
+                    end <= f.script.code.size(),
+                "bad while offset");
+        Reader back{f.script.code.subspan(end - 4, 4)};
+        require(back.u16() == 0x176c && back.u16() == 0, "missing loop terminator");
+        line.expect(1);
+        if (number(extended(line.field())))
+            loops.frames[loops.count++] = {start, end, depth};
+        else
+            body.take(end - offset);
+    }
     void execute(Reader body, std::span<const int> args) {
-        const bool block = f.script.id == initializer || f.script.id == eventIds;
+        if (s.runtime)
+            s.runtime->enter(f.script.id);
+        const bool block = f.script.id == initializer || f.script.id == eventIds ||
+                           f.script.id == generator::tiles;
         if (block)
             require(args.empty(), "fragment has no arguments");
         else
@@ -312,7 +430,13 @@ struct Machine {
         };
         std::array<Branch, 8> branches{};
         unsigned depth = 0;
+        Loops loops;
         while (body.more()) {
+            if (s.runtime) {
+                require(s.runtime->remaining != 0, "generator statement budget exhausted");
+                --s.runtime->remaining;
+            }
+            auto start = body;
             auto op = body.u16();
             Reader line{body.take(body.u16())};
             if (op == 0x16 || op == 0x17 || op == 0x18) {
@@ -333,6 +457,13 @@ struct Machine {
             } else if (op == 0x19) {
                 require(depth, "misplaced endif");
                 --depth;
+            } else if (op == 0x176b || op == 0x176c) {
+                loop(loops, op, start, line, body, depth);
+            } else if (op == 0x1883) {
+                invoke(line);
+            } else if (op == 0x1884) {
+                line.expect(1);
+                trace.result = number(extended(line.field()));
             } else if (op == 0x15)
                 set(line);
             else if (op == 0x1765) {
@@ -345,7 +476,7 @@ struct Machine {
                 line.end();
                 return;
             } else if (op == 0x11) {
-                require(!block && !depth, "invalid function end");
+                require(!block && !depth && !loops.count, "invalid function end");
                 line.end();
                 body.end();
                 return;
@@ -359,9 +490,10 @@ struct Machine {
 } // namespace
 
 Word Session::root(Word slot) const {
-    require(indexOf(slot) < 9, "not an array variable");
+    require(arraySlot(*this, slot), "not an array variable");
     auto id = integer(host.read(slot));
-    require(id >= 0 && (!id || arrays.packedSize(id) >= 0), "unknown chain array");
+    require(id >= 0 && (!id || arrays.isMap(id) || arrays.packedSize(id) >= 0),
+            "unknown chain array");
     return static_cast<Word>(id);
 }
 

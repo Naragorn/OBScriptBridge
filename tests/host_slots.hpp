@@ -1,14 +1,14 @@
 #pragma once
 #include "arrays.hpp"
-#include "chain_slots.hpp"
+#include "generator_slots.hpp"
 #include <algorithm>
 namespace bridge {
 class HostSlots final : public QuestSlots {
-    std::array<double, chain::slots.size()> locals{};
+    std::array<double, generator::slots.size()> locals{};
     static std::size_t index(Word slot) {
-        auto it = std::find(chain::slots.begin(), chain::slots.end(), slot);
-        require(it != chain::slots.end(), "bad slot");
-        return it - chain::slots.begin();
+        auto it = std::find(generator::slots.begin(), generator::slots.end(), slot);
+        require(it != generator::slots.end(), "bad slot");
+        return it - generator::slots.begin();
     }
 
   public:
