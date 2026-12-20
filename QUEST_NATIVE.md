@@ -1,10 +1,10 @@
 # Remastered quest access
 
-The adapter borrows two numeric slots in an inert test quest during the
-OBSE64 DataLoaded callback. The game owns their storage. The bridge owns
+The adapter borrows two numeric slots in the base quest or 13 in the
+[Phase 4 quest](PHASE4.md). The game owns their storage. The bridge owns
 the arrays and temporarily places numeric handles in those slots. The test
-ESP does not run the original MOO quest script. Loading the two MOO function
-bodies into the bridge remains separate from loading this quest.
+ESP does not run the original MOO quest script. The bridge reads the original
+function bodies separately.
 
 ## Scope and evidence
 
@@ -36,7 +36,8 @@ No code from the game or either project is embedded here.
 
 **Derived** from quest initialization and the list copy above, sparse slot
 IDs do not require allocating thousands of dummy entries. The adapter
-requires exactly two definitions and two separate live entries. It checks
+requires exactly two definitions for the base host or 13 for the chain,
+with a separate live entry per definition. It checks
 both lists by ID, including name and numeric type on the definitions, and
 rechecks that the same live records are still linked before every access.
 
@@ -51,8 +52,8 @@ The RTTI names agree with [GameRTTI.inl][rtti].
 file index, attached script pointer, runtime ID, inert body and variable
 definitions. The adapter also checks the quest's editor ID. It refuses to
 bind if locals are absent. It never borrows a vanilla quest or fabricates
-a replacement event list. The public interface is restricted to this one
-synchronous callback. It assumes valid engine pointers in the pinned build.
+a replacement event list. Each binding lives for one synchronous
+invocation at DataLoaded or during a [private save trial](PHASE3.md). It assumes valid engine pointers in the pinned build.
 
 ## Verification
 

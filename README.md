@@ -1,10 +1,14 @@
 # OBScriptBridge
 
-A small experiment in running original Oblivion script bytecode inside
-**Oblivion Remastered**. An OBSE64 plugin runs two functions from
+An experimental OBSE64 plugin runs original
 [Maskar's Oblivion Overhaul](https://www.nexusmods.com/oblivion/mods/42780)
-5.0.7 at `DataLoaded` and, in an optional private test, after loading a save.
-You supply the original ESP locally. No game or mod files are distributed here.
+5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
+No game or mod files are distributed here.
+
+**[Phase 4 · Tunnel and alcove](PHASE4.md)** starts with an empty quest.
+The original array block creates three 30×30 grids and six vectors. A
+digger writes a path, then the alcove script calls the two functions below
+to decide whether the adjacent tiles leave enough room for an event.
 
 | Function | File-local FormID | Compiled bytes |
 |---|---|---:|
@@ -21,18 +25,17 @@ xOBSE on 4,935 regression cases and 12 new tests of mutable arrays. The same
 DLL found the test quest at two different load indices. Without the quest
 the probe stopped before executing any functions.
 
-**How it works.** The game loads a small, isolated quest with the two
-original local variable numbers. The bridge temporarily stores numeric array
-IDs in those engine-owned slots. The interpreter reads each ID through
-Remastered’s GetQuestVariable and follows it to a nested array owned by the
-bridge. Both slots return to zero before the arrays are released.
+**How it works.** The game loads an isolated quest with the original slot
+numbers. The bridge places temporary array IDs in native locals. It reads
+them through Remastered’s GetQuestVariable and follows each ID to an array
+owned by the bridge. Slots return to zero before the arrays are released.
 
-**Scope.** The bridge interprets two original SCDA payloads inside the game
-process. The full MOO quest, its initializer and normal gameplay are absent.
-The base ESP is a new quest containing only two declarations. The optional
-[save test](PHASE3.md) adds a second quest holding the values of these two
-arrays. The bridge does not hook the native scripting VM or install general
-xOBSE commands. Use only disposable test copies, including for saves.
+**Scope.** The base test runs the pair at DataLoaded. The optional chain
+uses 13 native locals, four complete functions and portions of two setup
+scripts. The driver provides inputs and sequences the top-level calls.
+The full MOO mod and normal gameplay are absent. The bridge does not hook
+the scripting VM or install general xOBSE commands. Use disposable
+profiles and keep test saves separate from player saves.
 
 ## Run locally
 
@@ -72,6 +75,10 @@ Use OBSE64 0.2.2 for Steam runtime 1.512.105. The plugin checks the runtime vers
 and the actual executable hash. See [Proton notes](PROTON.md) for the test setup.
 
 ### 3. Prepare one run
+
+Use the [chain procedure](PHASE4.md#reproduce) for the new scripts. The
+instructions below run the base pair. The [save procedure](PHASE3.md)
+is a separate test.
 
 For the Linux setup, follow [the Proton procedure](PROTON.md) instead of
 the staging commands here. It adds the quest only to the private mount.
@@ -147,6 +154,11 @@ python3 tools/compare_live.py "$classic" "$probe" \
   encodings present in the pair. It implements the subset of ar_Size (1767),
   eval (1769), Call (1883) and SetFunctionValue (1884) needed here. Nested
   calls get a fresh frame. No lookup by script name implements a return value.
+* [Chain extractor](tools/chain_fixture.py) checks four additional scripts.
+  The [chain interpreter](src/chain_vm.cpp) executes the original array
+  commands, movement, nested branches and event writes. The [test driver](src/chain.cpp)
+  checks initialization, slot restoration and re-entry. A separate
+  [graph model](tools/verify_chain.py) predicts the results.
 * [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
   attached script, variable definitions and associated live records. Each
   getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
@@ -169,9 +181,10 @@ registry lasts for one transaction or test suite. Only numeric grid data
 and shared roots persist. There is no reference counting, support for
 arbitrary maps or resizing. Direction
 zero selects the inner function directly. The caller accepts 1, 2, 4 and 8.
-The decoder supports this pair's single-level branches, integer expressions
-and single reference per function. It evaluates both operands of the pure
+The base decoder supports the pair's single-level branches and integer
+expressions. The chain adds bounded nested branches and fixed reference
+layouts. It evaluates both operands of the pure
 array comparison. It does not provide general xOBSE short-circuit semantics,
 strings, general serialization, event management, arbitrary bytecode loading or a
 complete security boundary for untrusted scripts. The game probe is pinned
-to the exact pair and executable. See [Phase 2](PHASE2.md) and the [Phase 1 baseline](EVIDENCE.md).
+to the exact inputs and executable. See [Phase 2](PHASE2.md) and the [Phase 1 baseline](EVIDENCE.md).

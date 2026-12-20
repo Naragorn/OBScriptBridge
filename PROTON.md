@@ -89,7 +89,9 @@ sha256sum "$bin"/*Shipping.exe "$bin"/obse64* "$pilot.dll" "$pilot"/*.bin
 The test uses the installed Data files read-only. Inside Bubblewrap the game
 sees a temporary Data directory containing the original entries, a private
 Plugins.txt and the newly generated test ESP. Keep saving disabled for
-this baseline run. The separate [Phase 3 procedure](PHASE3.md) uses the
+this baseline run. For [Phase 4](PHASE4.md#reproduce), add `--chain` to
+quest generation and stage the additional bytecode before launch.
+The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 
 ```bash
