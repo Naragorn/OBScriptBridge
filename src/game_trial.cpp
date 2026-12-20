@@ -1,3 +1,4 @@
+#include "position.hpp"
 #include "storage.hpp"
 #include "suite.hpp"
 #include "trial.hpp"
@@ -61,8 +62,15 @@ void process() {
         stop();
         return;
     }
-    auto action = persistence::trialAction(command);
     auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    if (command == "position") {
+        require(base, "missing executable");
+        auto lookup = reinterpret_cast<native::Lookup>(base + 0x066114b0);
+        record(native::positionStep(lookup, driver.index, GetTickCount64()));
+        ++driver.index;
+        return;
+    }
+    auto action = persistence::trialAction(command);
     std::ostringstream identity;
     NativeQuest slots(base, identity);
     auto store = native::Storage::fromGame(base, slots.id());
