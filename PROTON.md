@@ -88,8 +88,9 @@ sha256sum "$bin"/*Shipping.exe "$bin"/obse64* "$pilot.dll" "$pilot"/*.bin
 
 The test uses the installed Data files read-only. Inside Bubblewrap the game
 sees a temporary Data directory containing the original entries, a private
-Plugins.txt and the newly generated test ESP. No save should be made with
-the disposable quest installed.
+Plugins.txt and the newly generated test ESP. Keep saving disabled for
+this baseline run. The separate [Phase 3 procedure](PHASE3.md) uses the
+`--storage` option, fresh private saves and a one-time trial token.
 
 ```bash
 data=OblivionRemastered/Content/Dev/ObvData/Data

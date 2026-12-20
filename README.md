@@ -3,13 +3,18 @@
 A small experiment in running original Oblivion script bytecode inside
 **Oblivion Remastered**. An OBSE64 plugin runs two functions from
 [Maskar's Oblivion Overhaul](https://www.nexusmods.com/oblivion/mods/42780)
-5.0.7 once on the game's `DataLoaded` message. You supply the original ESP
-locally. No game or mod files are distributed here.
+5.0.7 at `DataLoaded` and, in an optional private test, after loading a save.
+You supply the original ESP locally. No game or mod files are distributed here.
 
 | Function | File-local FormID | Compiled bytes |
 |---|---|---:|
 | MOOOutpostCheckTileEmptyToSidesFunctionScript | 0151BF49 | 294 |
 | MOOOutpostCheckTileEmptyFunctionScript | 0151BF4A | 226 |
+
+**Phase 3 result.** Both original functions recovered the expected terrain
+and event values after two in-game quickloads and a restart in a fresh
+Proton profile. [Save tests and reproduction](PHASE3.md) cover the two
+numeric grids and the generated storage quest.
 
 **Phase 2 result.** The [two Remastered runs](PHASE2.md) matched classic
 xOBSE on 4,935 regression cases and 12 new tests of mutable arrays. The same
@@ -24,9 +29,10 @@ bridge. Both slots return to zero before the arrays are released.
 
 **Scope.** The bridge interprets two original SCDA payloads inside the game
 process. The full MOO quest, its initializer and normal gameplay are absent.
-The test ESP is a new quest containing only two declarations. The bridge
-does not hook the native scripting VM, install general xOBSE commands or
-implement saving. Use only a disposable test copy and do not save.
+The base ESP is a new quest containing only two declarations. The optional
+[save test](PHASE3.md) adds a second quest holding the values of these two
+arrays. The bridge does not hook the native scripting VM or install general
+xOBSE commands. Use only disposable test copies, including for saves.
 
 ## Run locally
 
@@ -150,20 +156,22 @@ python3 tools/compare_live.py "$classic" "$probe" \
 * [Suite](src/suite.cpp) checks the exact combined input hash, computes each
   answer before reading its prediction and records every nested coordinate.
   [Plugin](src/plugin.cpp) runs the suite once in the DataLoaded callback.
-  There is no per-frame work.
+  The opt-in [trial](src/game_trial.cpp) checks for requests once a second
+  on the same thread. Normal runs register no timer.
 * [Independent checks](tools/refute.py) model occupied cells as a set and
   verify the full trace. The 4,935-case suite includes all 256 combinations
   of terrain and event occupancy on the four neighbors for each direction,
   square grids of side 1 through 5, and out-of-bounds inputs. The 226-case
   base suite is separate. The two suites overlap.
 
-**Limits.** These packed numeric grids are square, up to 30 by 30. The
-registry lasts for one DataLoaded callback. It has no reference counting,
-arbitrary maps, resizing or cross-frame lifetime. Direction
+**Limits.** These packed numeric grids are square, up to 30 by 30. Each
+registry lasts for one transaction or test suite. Only numeric grid data
+and shared roots persist. There is no reference counting, support for
+arbitrary maps or resizing. Direction
 zero selects the inner function directly. The caller accepts 1, 2, 4 and 8.
 The decoder supports this pair's single-level branches, integer expressions
 and single reference per function. It evaluates both operands of the pure
 array comparison. It does not provide general xOBSE short-circuit semantics,
-strings, serialization, event management, arbitrary bytecode loading or a
+strings, general serialization, event management, arbitrary bytecode loading or a
 complete security boundary for untrusted scripts. The game probe is pinned
 to the exact pair and executable. See [Phase 2](PHASE2.md) and the [Phase 1 baseline](EVIDENCE.md).
