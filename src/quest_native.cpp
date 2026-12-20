@@ -1,4 +1,5 @@
 #include "quest_native.hpp"
+#include "native_fields.hpp"
 #include <cstring>
 #include <ostream>
 
@@ -11,18 +12,6 @@ constexpr char questName[] = "OBScriptBridgeQuest";
 
 // The plugin verifies the executable digest before registration. All offsets
 // and their independent checks are documented in QUEST_NATIVE.md.
-template <class T> T field(const void *p, std::size_t offset) {
-    require(p != nullptr, "missing native object");
-    T out;
-    std::memcpy(&out, static_cast<const char *>(p) + offset, sizeof(out));
-    return out;
-}
-void *pointer(const void *p, std::size_t offset) {
-    return field<void *>(p, offset);
-}
-bool named(const void *p, const char *name) {
-    return p && std::strcmp(static_cast<const char *>(p), name) == 0;
-}
 std::size_t slotIndex(Word slot) {
     require(slot == mapSlot || slot == eventSlot, "unexpected native quest slot");
     return slot == mapSlot ? 0 : 1;
@@ -43,10 +32,6 @@ Word loadPrefix(void *handler) {
     return index << 24;
 }
 
-void checkForm(void *form, Word id, Word type) {
-    require(field<unsigned char>(form, 8) == type && field<Word>(form, 0x10) == id,
-            "wrong native form");
-}
 std::array<void *, 2> records(void *node, bool definitions) {
     std::array<void *, 2> result{};
     for (int i = 0; i < 2; ++i) {

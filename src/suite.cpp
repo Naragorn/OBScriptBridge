@@ -82,6 +82,9 @@ void replay(Reader &input, Word n, const Pair &pair, Arrays &arrays, QuestArrays
 std::string hashFile(const fs::path &path, std::size_t limit) {
     return digest(read(path, limit));
 }
+bool pairDigest(Bytes bytes) {
+    return digest(bytes) == "b7f0c9f9537496f368e1d77476a8c71990b681d1ab968ed71df1e2c87b901167";
+}
 void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlots &slots) {
     auto bytes = read(root / "pair.bin", 568);
     auto hash = digest(bytes);

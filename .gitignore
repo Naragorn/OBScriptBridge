@@ -19,3 +19,9 @@ MooClassicResults.txt
 MooClassicLive.txt
 native.txt
 quest.txt
+
+# Local persistence trial inputs
+*.sav
+trial.txt
+step-*.txt
+request.tmp

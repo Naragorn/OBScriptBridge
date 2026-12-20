@@ -61,6 +61,49 @@ def encode(terrain, events):
     )
 
 
+def with_storage(esp):
+    """Add a storage quest without changing either Phase 2 record."""
+    if esp != encode(1465, 1694):
+        raise ValueError("Expected the original two-record probe")
+    names = [f"v{i}".encode() for i in range(1, 1807)]
+    script_name = b"OBScriptBridgeStorageScript"
+    source = (
+        b"scn "
+        + script_name
+        + b"\r\n"
+        + b"".join(b"float " + name + b"\r\n" for name in names)
+    )
+    script = (
+        field(b"EDID", script_name + b"\0")
+        + field(b"SCHR", struct.pack("<5I", 0, 0, 4, len(names), 1))
+        + field(b"SCDA", struct.pack("<HH", 0x1D, 0))
+        + field(b"SCTX", source)
+        + b"".join(
+            field(b"SLSD", struct.pack("<I20x", i)) + field(b"SCVR", name + b"\0")
+            for i, name in enumerate(names, 1)
+        )
+    )
+    quest = (
+        field(b"EDID", b"OBScriptBridgeStorage\0")
+        + field(b"SCRI", struct.pack("<I", 0x01000ED6))
+        + field(b"DATA", bytes((1, 0)))
+    )
+    output = bytearray(esp)
+    # HEDR contains the record count (including groups) and the next object ID.
+    struct.pack_into("<II", output, 30, 6, 0xED7)
+    cursor = 20 + struct.unpack_from("<I", output, 4)[0]
+    for tag, form, body in (
+        (b"SCPT", 0x01000ED6, script),
+        (b"QUST", 0x01000ED5, quest),
+    ):
+        extra = record(tag, form, body)
+        end = cursor + struct.unpack_from("<I", output, cursor + 4)[0]
+        struct.pack_into("<I", output, cursor + 4, end - cursor + len(extra))
+        output[end:end] = extra
+        cursor = end + len(extra)
+    return bytes(output)
+
+
 def generate(data):
     pair = pilot.extract(data)
     terrain, events = struct.unpack_from("<II", pair, 8)
@@ -79,9 +122,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esp", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--storage", action="store_true", help="Include the private Phase 3 save quest"
+    )
     args = parser.parse_args()
     try:
         payload = generate(args.esp.read_bytes())
+        if args.storage:
+            payload = with_storage(payload)
         path = write_private(args.out, payload)
     except (OSError, ValueError) as error:
         parser.error(str(error))

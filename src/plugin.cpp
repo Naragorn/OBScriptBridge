@@ -6,7 +6,7 @@
 #include <fstream>
 
 extern "C" __declspec(dllexport) constinit OBSEPluginVersionData OBSEPlugin_Version{
-    1, 2, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
+    1, 3, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
 
 namespace {
 namespace fs = std::filesystem;
@@ -50,6 +50,7 @@ void onMessage(Messaging::Message *msg) noexcept {
         native.close();
         bridge::suite(root, GetCurrentProcessId(), runtime, msg->type, slots);
         logLine("suite completed");
+        bridge::armTrial(root);
     } catch (const std::exception &e) {
         logLine(e.what());
     } catch (...) {

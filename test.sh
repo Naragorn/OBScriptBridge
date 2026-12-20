@@ -18,6 +18,12 @@ if [[ ${SANITIZE:-0} == 1 ]]; then
 fi
 "${CXX:-clang++}" "${flags[@]}" tests/quest_native_test.cpp src/quest_native.cpp -o "$work/native"
 "$work/native"
+"${CXX:-clang++}" "${flags[@]}" tests/storage_test.cpp src/storage.cpp -o "$work/storage"
+"$work/storage"
+"${CXX:-clang++}" "${flags[@]}" tests/persistence_test.cpp -o "$work/persist"
+"$work/persist"
+"${CXX:-clang++}" "${flags[@]}" tests/state_test.cpp src/vm.cpp -o "$work/state"
+"$work/state" "$base/pair.bin"
 "${CXX:-clang++}" "${flags[@]}" tests/arrays_test.cpp -o "$work/arrays"
 "$work/arrays"
 "${CXX:-clang++}" "${flags[@]}" tests/vm_test.cpp src/vm.cpp -o "$work/unit"
