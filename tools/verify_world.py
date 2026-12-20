@@ -8,16 +8,18 @@ from pathlib import Path
 import world_fixture
 
 
-def positions(text, nonce, pid, tid):
+def positions(text, nonce, pid, tid, *, commands=(), offset=0):
     prefix = f"{nonce} {pid} {tid} "
     rows = text.split("\n")
-    if rows[:2] != [prefix + "armed", prefix + "ready"] or rows[-2:] != [
+    start = [prefix + "armed", prefix + "ready"]
+    start.extend(prefix + f"{i} {cmd}" for i, cmd in enumerate(commands, 1))
+    if rows[: len(start)] != start or rows[-2:] != [
         prefix + f"{len(rows) - 3} stop",
         "",
     ]:
         raise ValueError("Incomplete trial or wrong identity")
     last = 0
-    for step, line in enumerate(rows[2:-2], 1):
+    for step, line in enumerate(rows[len(start) : -2], len(commands) + 1):
         header = prefix + f"{step} position "
         if not line.startswith(header):
             raise ValueError("Wrong step or game thread")
@@ -31,9 +33,9 @@ def positions(text, nonce, pid, tid):
         x, y, z = (v - o for v, o in zip((x, y, z), world_fixture.ORIGIN, strict=True))
         if abs(x) > 110 or abs(math.remainder(yaw, math.tau)) > 0.08:
             raise ValueError("Expected the local +Y center line")
-        if not -32 <= y <= 3328 or not -8 <= z <= 50:
+        if not -32 <= y <= 3328 + offset or not -8 <= z <= 50:
             raise ValueError("Outside the route or floor band")
-        if (y < 1850 and z < 15) or (y > 2400 and z > 10):
+        if (y < 1850 + offset and z < 15) or (y > 2400 + offset and z > 10):
             raise ValueError("Wrong floor elevation")
         yield x, y, z, yaw
 
@@ -51,20 +53,25 @@ def check_reload(samples, steps):
         raise ValueError("Expected displacement, exact restore and renewed movement")
 
 
-def check(text, nonce, pid, tid, quickload=None):
-    samples = list(positions(text, nonce, pid, tid))
-    ys = [point[1] for point in samples]
-    if not ys or abs(ys[0]) > 32:
+def check(
+    text, nonce, pid, tid, quickload=None, *, commands=(), offset=0, wall=(3100, 3328)
+):
+    samples = list(positions(text, nonce, pid, tid, commands=commands, offset=offset))
+    if not samples or abs(samples[0][1]) > 32:
         raise ValueError("Missing origin")
+    # Compare against a common corridor after accounting for room depth.
+    ys = [point[1] - offset for point in samples]
+    if max(ys) > wall[1]:
+        raise ValueError("Past the expected wall")
     # Require observations in the room and in the passage before the closed
     # end of the junction, then repeated contact and a return.
     phase = 0
     for prev, y in pairwise(ys):
-        if phase == 0 and 512 < y < 1850:
+        if phase == 0 and 512 - offset < y < 1850:
             phase = 1
         elif phase == 1 and 2400 < y < 2816:
             phase = 2
-        elif phase == 2 and min(prev, y) > 3100 and abs(y - prev) < 2:
+        elif phase == 2 and min(prev, y) > wall[0] and abs(y - prev) < 2:
             phase = 3
         elif phase == 3 and y < 1850:
             phase = 4

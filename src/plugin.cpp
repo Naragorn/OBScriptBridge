@@ -1,12 +1,13 @@
 #include "quest_native.hpp"
 #include "suite.hpp"
+#include "world_generation.hpp"
 #include <PluginAPI.h>
 #include <Windows.h>
 #include <cstring>
 #include <fstream>
 
 extern "C" __declspec(dllexport) constinit OBSEPluginVersionData OBSEPlugin_Version{
-    1, 7, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
+    1, 8, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
 
 namespace {
 namespace fs = std::filesystem;
@@ -48,9 +49,10 @@ void onMessage(Messaging::Message *msg) noexcept {
         bridge::NativeQuest slots(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)),
                                   native);
         native.close();
-        bridge::suite(root, GetCurrentProcessId(), runtime, msg->type, slots);
+        bridge::world::Inputs inputs;
+        bridge::suite(root, GetCurrentProcessId(), runtime, msg->type, slots, &inputs);
         logLine("suite completed");
-        bridge::armTrial(root);
+        bridge::armTrial(root, std::move(inputs));
     } catch (const std::exception &e) {
         logLine(e.what());
     } catch (...) {

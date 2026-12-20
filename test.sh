@@ -20,6 +20,10 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
+for unit in world_plan world_native world_request; do
+    "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
+    "$work/$unit"
+done
 "${CXX:-clang++}" "${flags[@]}" tests/storage_test.cpp src/storage.cpp -o "$work/storage"
 "$work/storage"
 "${CXX:-clang++}" "${flags[@]}" tests/persistence_test.cpp -o "$work/persist"
@@ -42,6 +46,8 @@ for file in chain_vm chain generator rooms vm; do
 done
 "${CXX:-clang++}" "${flags[@]}" tests/rooms_test.cpp "${objects[@]}" -o "$work/rooms"
 "$work/rooms" "$expanded"
+"${CXX:-clang++}" "${flags[@]}" tests/world_generation_test.cpp "${objects[@]}" -o "$work/world-generation"
+"$work/world-generation" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/generator_test.cpp "${objects[@]}" -o "$work/generator"
 "$work/generator" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/chain_test.cpp "${objects[@]}" -o "$work/chain"

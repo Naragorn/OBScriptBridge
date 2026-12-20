@@ -4,6 +4,7 @@
 #include "generator.hpp"
 #include "live.hpp"
 #include "rooms.hpp"
+#include "world_generation.hpp"
 #include <bit>
 #include <fstream>
 #include <vector>
@@ -82,7 +83,7 @@ void replay(Reader &input, Word n, const Pair &pair, Arrays &arrays, QuestArrays
     input.end();
 }
 void checkChain(const fs::path &root, const std::string &id, Word pid, const Pair &pair,
-                QuestSlots &slots) {
+                QuestSlots &slots, world::Inputs *inputs) {
     auto bank = root / "chain.bin", moves = root / "tunnel.bin", ids = root / "events.bin";
     auto proof = root / "chain.txt";
     auto input = root / "generator.bin", output = root / "generator.txt";
@@ -126,6 +127,9 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
     out << "ROOM6 " << id << " " << pid << " " << slots.id() << " ";
     rooms::exercise(roomProgram, generatorProgram, pair, slots, out);
     out.close();
+    if (inputs)
+        *inputs = {std::move(raw), std::move(tunnel), std::move(events), std::move(payload),
+                   std::move(data)};
 }
 } // namespace
 std::string hashFile(const fs::path &path, std::size_t limit) {
@@ -134,7 +138,10 @@ std::string hashFile(const fs::path &path, std::size_t limit) {
 bool pairDigest(Bytes bytes) {
     return digest(bytes) == "b7f0c9f9537496f368e1d77476a8c71990b681d1ab968ed71df1e2c87b901167";
 }
-void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlots &slots) {
+void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlots &slots,
+           world::Inputs *inputs) {
+    if (inputs)
+        *inputs = {};
     auto bytes = read(root / "pair.bin", 568);
     auto hash = digest(bytes);
     require(hash == "b7f0c9f9537496f368e1d77476a8c71990b681d1ab968ed71df1e2c87b901167",
@@ -173,6 +180,6 @@ void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlot
     log.close();
     out << "PASS " << n << "\n";
     out.close();
-    checkChain(root, id, pid, pair, slots);
+    checkChain(root, id, pid, pair, slots, inputs);
 }
 } // namespace bridge
