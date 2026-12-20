@@ -11,6 +11,11 @@ import world_fixture
 NONCE = "f" * 32
 WHO = f"{NONCE} 480 1388 "
 QUEST = 0x0D000ED3
+POOL_LOG = (
+    "parked refs=91 paired=0 entries=0 3d=0\n"
+    "readback refs=91 paired=0 entries=0 3d=0\n"
+    "inspect refs=91 paired=91 entries=91 3d=91\n"
+)
 ANGLES = {0: "0", 90: "1.57079637", 180: "3.14159274", 270: "4.71238899"}
 
 
@@ -105,15 +110,42 @@ class DynamicTest(unittest.TestCase):
         self.pool = pool.start()
         self.addCleanup(pool.stop)
         self.write("bridge.log", "480 1388 OBSE DataLoaded\n")
+        self.write("pool.log", POOL_LOG)
         self.write("quest.txt", f"QUEST2 {NONCE} 480 {QUEST} 1465 1694\n")
 
     def write(self, name, data):
         (self.root / name).write_bytes(data.encode("ascii"))
 
-    def check(self, seed=1871, scene=None, route=None):
+    def check(self, seed=1871, scene=None, route=None, quickload=None):
         self.write("world.txt", world(seed) if scene is None else scene)
         self.write("state.log", walk(seed) if route is None else route)
-        return verify_dynamic.verify(self.root, NONCE, self.esp, self.altar, seed)
+        return verify_dynamic.verify(
+            self.root, NONCE, self.esp, self.altar, seed, quickload
+        )
+
+    def test_require_all_pairs_after_cell_load(self):
+        for damaged in (
+            "",
+            POOL_LOG.replace("paired=91", "paired=90"),
+            POOL_LOG.replace("3d=0", "3d=1"),
+            POOL_LOG.replace("entries=91", "entries=0"),
+        ):
+            self.write("pool.log", damaged)
+            with self.assertRaises(ValueError):
+                self.check()
+
+    def test_quickload_uses_trial_step_numbers(self):
+        extra = "".join(
+            f"{WHO}{i} position {i * 1000} 20 197364 1024 {1024 + y} {2048 + z} 0\n"
+            for i, (y, z) in enumerate([(305, 28), (920, 28), (2048, 2)], 9)
+        )
+        route = walk(66468).replace(WHO + "9 stop", extra + WHO + "12 stop")
+        steps = (8, 9, 10, 11)
+        self.assertEqual(self.check(66468, route=route, quickload=steps), 9)
+        with self.assertRaises(ValueError):
+            self.check(66468, route=route.replace("1944", "1945", 1), quickload=steps)
+        with self.assertRaises(ValueError):
+            self.check(66468, route=route, quickload=(6, 7, 8, 9))
 
     def test_both_layouts_on_same_pool(self):
         for seed in (1871, 66468):

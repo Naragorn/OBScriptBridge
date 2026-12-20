@@ -78,7 +78,8 @@ def check(
     if phase != 4:
         raise ValueError("Expected room, hall, repeated wall contact and return")
     if quickload is not None:
-        check_reload(samples, quickload)
+        # The request numbers include any commands before the first position.
+        check_reload(samples, [step - len(commands) for step in quickload])
     return len(ys)
 
 
