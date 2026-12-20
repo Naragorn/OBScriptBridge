@@ -100,7 +100,8 @@ the derived bytecode private, including the temporary directory above.
 ### 4. Compare with classic Oblivion
 
 The expanded verifier checks the measured classic return digest automatically.
-For a new comparison, keep the classic log and its pair.bin and expanded.bin.
+For a new comparison, use the [classic probe](classic/README.md) with its
+private harness. Retain the classic log, pair.bin and expanded.bin.
 Supply the PID from the independent classic launch record.
 
 ```bash

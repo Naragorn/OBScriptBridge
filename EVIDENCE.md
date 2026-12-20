@@ -49,7 +49,7 @@ run supplies no evidence of a clean shutdown.
 ## Classic comparison
 
 **Measured, run `20261220-144207-slot1`.** An isolated classic 1.2.0416
-process loaded xOBSE 22 and the original MOO plugin (load index 36).
+process loaded xOBSE 22.13 and the original MOO plugin (load index 36).
 After PostLoadGame, the comparison plugin checked both in-memory script
 bodies against the extracted bytes, followed both references and found
 the matching quest slots. The xOBSE function interface reported three

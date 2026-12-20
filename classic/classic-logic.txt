@@ -1,0 +1,6 @@
+# The slot plugin runs synchronously on xOBSE PostLoadGame.
+expect HandScript: finished
+reject HandScript: WARNING
+wait 1
+mark logic
+wait 1
