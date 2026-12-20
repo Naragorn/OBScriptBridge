@@ -101,6 +101,9 @@ trial. Only use a disposable save in the private prefix.
 For [Phase 8](PHASE8.md#reproduce), generate a parked pool instead,
 stage the same bytecode and submit the seed after the trial is ready
 and before loading a disposable save.
+For [Phase 9](PHASE9.md#reproduce), replace that pool with the interactive
+fixture from `gate_fixture.py`. It changes the scripts attached to two
+stock activators. Use a fresh private profile and keep test saves isolated.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

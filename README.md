@@ -5,6 +5,13 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 9 · Interactive gates](PHASE9.md)** adds a keyed gate and a
+timed two-gate passage to the live room. The player operates a wall
+switch with E, spends a matching inventory key and walks through.
+The pressure plate opens the way into the room and temporarily blocks
+the way back. Two one-use switches supply the keys for this test.
+[Compare the two walks and pressure plate timings](docs/gate-trials.svg).
+
 **[Phase 8 · Rooms from live quest arrays](PHASE8.md)** generates a room
 inside the running game before the cell loads. Two launches used the same
 parked references. Changing the seed moved the junction wall by exactly
@@ -58,7 +65,8 @@ uses 13 native locals, the generator uses 63 and the room suite uses 90.
 The tests cover selected paths through MOO's map and event logic. The
 Phase 7 scene is built before launch. The Phase 8 trial assigns transforms
 from live grids before the cell loads. Both use twice the original grid pitch.
-Actors, loot and gate activation remain outside the test.
+Phase 9 translates selected MOO paths to native object scripts in
+a private overlay. Actors and loot remain outside the test.
 The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
@@ -90,6 +98,9 @@ This checks the extractor, interpreter and independent verifier, including a
 mutation that changes which neighbors are visited. The host uses simulated
 quest slots and checks rollback on failures. The host writes zero for
 process, runtime and event. Its output cannot pass game-mode verification.
+To test the complete Phase 9 overlay, pass the path to Remastered's
+`AltarESPMain.esp` as a second argument. Keep its matching `Oblivion.esm`
+in the same directory.
 
 ### 2. Build the Windows plugin
 
@@ -110,8 +121,9 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-For a live build, follow [Phase 8](PHASE8.md#reproduce). It needs no
-earlier run. Use the [room procedure](PHASE6.md#reproduce) for the map probes. Keep
+For interactive gates, follow [Phase 9](PHASE9.md#reproduce). For the
+architecture alone, follow [Phase 8](PHASE8.md#reproduce). Both can start
+from a clean profile. Use the [room procedure](PHASE6.md#reproduce) for the map probes. Keep
 that run's private inputs and results for the [walk test](PHASE7.md#reproduce).
 The [generator](PHASE5.md#reproduce) and [chain](PHASE4.md#reproduce)
 procedures still work independently.

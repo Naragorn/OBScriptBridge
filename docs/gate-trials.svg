@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="760" viewBox="0 0 1320 760" font-family="DejaVu Sans,sans-serif">
+<title>Traversing two generated outposts in Remastered</title>
+<desc>Player X in two passages before and after the key was used. The lower plot shows the time spent in each sampled pressure plate stage.</desc>
+<rect x="0" y="0" width="1320" height="760" fill="#101c29"/>
+<text x="48" y="48" text-anchor="start" font-size="17" font-weight="700" fill="#67e4c0">OBSCRIPTBRIDGE    /    PHASE 9</text>
+<text x="1272" y="48" text-anchor="end" font-size="16" font-weight="400" fill="#afc6db">OBLIVION REMASTERED    /    MOO 5.0.7</text>
+<text x="46" y="102" text-anchor="start" font-size="44" font-weight="700" fill="#f3f4ef">Two locks, two keys and a timed exit</text>
+<text x="48" y="140" text-anchor="start" font-size="20" font-weight="400" fill="#afc6db">Both locks refused an empty inventory and the wrong key. Each consumed exactly one matching key.</text>
+<path d="M48 166H1272" fill="none" stroke="#32495e" stroke-width="1" stroke-linecap="round"/>
+<text x="48" y="207" text-anchor="start" font-size="16" font-weight="700" fill="#afc6db">PLAYER POSITION    /    X IN TES UNITS</text>
+<text x="1272" y="207" text-anchor="end" font-size="17" font-weight="400" fill="#f3f4ef">Travel from right to left  ←</text>
+<path d="M369.92 249V433" fill="none" stroke="#32495e" stroke-width="1" stroke-linecap="round"/>
+<text x="369.92" y="239" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">-512</text>
+<path d="M584.96 249V433" fill="none" stroke="#32495e" stroke-width="1" stroke-linecap="round"/>
+<text x="584.96" y="239" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">-256</text>
+<path d="M800.0 249V433" fill="none" stroke="#f3f4ef" stroke-width="2" stroke-linecap="round"/>
+<text x="800.0" y="239" text-anchor="middle" font-size="16" font-weight="400" fill="#f3f4ef">Gate  ·  0</text>
+<path d="M1015.04 249V433" fill="none" stroke="#32495e" stroke-width="1" stroke-linecap="round"/>
+<text x="1015.04" y="239" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">256</text>
+<path d="M1230.08 249V433" fill="none" stroke="#32495e" stroke-width="1" stroke-linecap="round"/>
+<text x="1230.08" y="239" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">512</text>
+<text x="48" y="503" text-anchor="start" font-size="16" font-weight="700" fill="#afc6db">PRESSURE PLATE    /    SECONDS SINCE THE FIRST SAMPLE WITH THE REAR GATE CLOSED</text>
+<path d="M48 463H1272" fill="none" stroke="#32495e" stroke-width="1" stroke-linecap="round"/>
+<text x="342" y="542" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">0 s</text>
+<text x="490" y="542" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">3 s</text>
+<text x="638" y="542" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">6 s</text>
+<text x="786" y="542" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">9 s</text>
+<text x="934" y="542" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">12 s</text>
+<text x="1082" y="542" text-anchor="middle" font-size="16" font-weight="400" fill="#afc6db">15 s</text>
+<text x="48" y="300" text-anchor="start" font-size="21" font-weight="700" fill="#f6ca7a">Gold   /   1871</text>
+<text x="237" y="282" text-anchor="start" font-size="17" font-weight="700" fill="#f79481">Closed</text>
+<path d="M1172.5 276H821.3" fill="none" stroke="#f79481" stroke-width="3" stroke-linecap="round"/>
+<circle cx="1172.5" cy="276" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="905.5" cy="276" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="276" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="276" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="276" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<text x="786" y="282" text-anchor="end" font-size="16" font-weight="700" fill="#f3f4ef">25.4</text>
+<text x="237" y="321" text-anchor="start" font-size="17" font-weight="700" fill="#67e4c0">Open</text>
+<path d="M1178.3 315H377.3" fill="none" stroke="#67e4c0" stroke-width="3" stroke-linecap="round"/>
+<circle cx="1178.3" cy="315" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<circle cx="909.2" cy="315" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<circle cx="644.7" cy="315" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<circle cx="377.3" cy="315" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<text x="364.3" y="321" text-anchor="end" font-size="16" font-weight="700" fill="#f3f4ef">-503.2</text>
+<text x="48" y="585" text-anchor="start" font-size="19" font-weight="700" fill="#f6ca7a">Gold   /   1871</text>
+<rect x="342" y="558" width="145" height="40" fill="#f6ca7a"/>
+<text x="416.0" y="584" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 2</text>
+<rect x="490" y="558" width="145" height="40" fill="#f6ca7a"/>
+<text x="564.0" y="584" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 3</text>
+<rect x="638" y="558" width="145" height="40" fill="#f6ca7a"/>
+<text x="712.0" y="584" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 4</text>
+<rect x="786" y="558" width="145" height="40" fill="#f6ca7a"/>
+<text x="860.0" y="584" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 5</text>
+<rect x="934" y="558" width="145" height="40" fill="#f6ca7a"/>
+<text x="1008.0" y="584" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 6</text>
+<text x="1094" y="584" text-anchor="start" font-size="17" font-weight="700" fill="#67e4c0">Open again</text>
+<text x="48" y="395" text-anchor="start" font-size="21" font-weight="700" fill="#b5d7ff">Silver   /   66468</text>
+<text x="237" y="377" text-anchor="start" font-size="17" font-weight="700" fill="#f79481">Closed</text>
+<path d="M1007.7 371H821.3" fill="none" stroke="#f79481" stroke-width="3" stroke-linecap="round"/>
+<circle cx="1007.7" cy="371" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="371" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="371" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="371" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<circle cx="821.3" cy="371" r="6" fill="#f79481" stroke="#101c29" stroke-width="2"/>
+<text x="786" y="377" text-anchor="end" font-size="16" font-weight="700" fill="#f3f4ef">25.3</text>
+<text x="237" y="416" text-anchor="start" font-size="17" font-weight="700" fill="#67e4c0">Open</text>
+<path d="M1230.1 410H506.7" fill="none" stroke="#67e4c0" stroke-width="3" stroke-linecap="round"/>
+<circle cx="1230.1" cy="410" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<circle cx="1039.8" cy="410" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<circle cx="773.1" cy="410" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<circle cx="506.7" cy="410" r="6" fill="#67e4c0" stroke="#101c29" stroke-width="2"/>
+<text x="493.7" y="416" text-anchor="end" font-size="16" font-weight="700" fill="#f3f4ef">-349.1</text>
+<text x="48" y="638" text-anchor="start" font-size="19" font-weight="700" fill="#b5d7ff">Silver   /   66468</text>
+<rect x="342" y="611" width="195" height="40" fill="#b5d7ff"/>
+<text x="441.0" y="637" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 2</text>
+<rect x="540" y="611" width="145" height="40" fill="#b5d7ff"/>
+<text x="614.0" y="637" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 3</text>
+<rect x="688" y="611" width="144" height="40" fill="#b5d7ff"/>
+<text x="761.5" y="637" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 4</text>
+<rect x="835" y="611" width="145" height="40" fill="#b5d7ff"/>
+<text x="909.0" y="637" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 5</text>
+<rect x="983" y="611" width="145" height="40" fill="#b5d7ff"/>
+<text x="1057.0" y="637" text-anchor="middle" font-size="16" font-weight="700" fill="#101c29">Stage 6</text>
+<text x="1143" y="637" text-anchor="start" font-size="17" font-weight="700" fill="#67e4c0">Open again</text>
+<text x="48" y="699" text-anchor="start" font-size="18" font-weight="400" fill="#afc6db">Each dot marks a one-second position sample. Repeated stops overlap at the gate.</text>
+<text x="48" y="728" text-anchor="start" font-size="18" font-weight="400" fill="#afc6db">The plate opened the front gate and closed the rear gate. Both were open on the return walk.</text>
+</svg>
