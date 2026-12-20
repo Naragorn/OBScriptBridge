@@ -98,6 +98,9 @@ sets of bytecode and use `verify_rooms.py` after DataLoaded.
 For [Phase 7](PHASE7.md#reproduce), keep the complete Phase 6 probe
 directory, generate a scene for a fresh launch, and arm the position
 trial. Only use a disposable save in the private prefix.
+For [Phase 8](PHASE8.md#reproduce), generate a parked pool instead,
+stage the same bytecode and submit the seed after the trial is ready
+and before loading a disposable save.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

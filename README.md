@@ -5,6 +5,11 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 8 · Rooms from live quest arrays](PHASE8.md)** generates a room
+inside the running game before the cell loads. Two launches used the same
+parked references. Changing the seed moved the junction wall by exactly
+512 units in the walk test. [Compare both maps and routes](docs/live-rooms.svg).
+
 **[Phase 7 · A walkable room](PHASE7.md)** turns the verified seed 1871
 map into a private ESP using stock Ayleid pieces. In the next game
 launch the player crossed the room, passed through the arch, reached
@@ -51,11 +56,20 @@ owned by the bridge. Slots return to zero before the arrays are released.
 **Scope.** The base test runs the pair at DataLoaded. The optional chain
 uses 13 native locals, the generator uses 63 and the room suite uses 90.
 The tests cover selected paths through MOO's map and event logic. The
-optional scene is built before launch at twice the original grid pitch.
-Dynamic placement, actors, loot and gate activation remain outside the test.
+Phase 7 scene is built before launch. The Phase 8 trial assigns transforms
+from live grids before the cell loads. Both use twice the original grid pitch.
+Actors, loot and gate activation remain outside the test.
 The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
+
+**After the proof of concept.** Build a single automated compatibility run
+over all 1,899 distinct SCPT records in the pinned local MOO 5.0.7 ESP.
+Report a row per FormID with the first unsupported instruction or missing
+dependency, the paths actually executed and the available comparison with
+classic xOBSE. Count decoding, execution and verified behavior separately.
+Require all 1,899 results, including errors and skipped scripts, before
+publishing coverage. The current targeted probes cover only the outpost work.
 
 ## Run locally
 
@@ -96,7 +110,8 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-Use the [room procedure](PHASE6.md#reproduce) for all map probes. Keep
+For a live build, follow [Phase 8](PHASE8.md#reproduce). It needs no
+earlier run. Use the [room procedure](PHASE6.md#reproduce) for the map probes. Keep
 that run's private inputs and results for the [walk test](PHASE7.md#reproduce).
 The [generator](PHASE5.md#reproduce) and [chain](PHASE4.md#reproduce)
 procedures still work independently.
@@ -196,6 +211,11 @@ python3 tools/compare_live.py "$classic" "$probe" \
   base-game references. The [route verifier](tools/verify_world.py)
   checks the loaded scene against a new room trace and the read-only
   [player samples](src/position.hpp) against the route.
+* [Live generation](src/world_generation.hpp) executes a fresh scheduler
+  transaction. The [planner](src/world_plan.hpp) maps its grids to stock
+  pieces and the [game adapter](src/world_native.hpp) places them in the
+  [parked pool](tools/pool_fixture.py). The [independent verifier](tools/verify_dynamic.py)
+  predicts the transforms and checks the measured route.
 * [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
   attached script, variable definitions and associated live records. Each
   getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
