@@ -1,0 +1,164 @@
+# Private Proton run
+
+This is a one-shot test on the Steam installation of Oblivion Remastered 1.512.105.0
+(build 19115871). Use a logged-in Steam session with access to the game, Linux,
+Gamescope, Bubblewrap, xdotool, the Steam Linux Runtime 4 and compatible Proton. Allow for
+first-start shader compilation. This procedure leaves the installed game directory
+and the player's prefix untouched. Keep the game, MOO inputs and OBSE64 binaries
+local. The full MOO plugin is never added to the Remastered load order.
+
+## Build the upstream loader and core
+
+The Linux test used a private build of the [upstream OBSE64 source](https://github.com/ianpatt/obse64/tree/09bdc6155032c19045feba876886465de0c71743)
+at commit `09bdc6155032c19045feba876886465de0c71743`, version 0.2.2.
+Use both binaries from that build. Source files and trust checks remain unchanged.
+The stock loader explicitly supports local builds in
+[SigCheck.cpp](https://github.com/ianpatt/obse64/blob/09bdc6155032c19045feba876886465de0c71743/obse64_loader/SigCheck.cpp).
+The locally built binaries are unsigned. Do not distribute them.
+
+The following Bash commands expect a local x64 xwin SDK, clang-cl, lld-link,
+CMake, Ninja and Git. Run from the bridge repository root with its Win64 plugin
+already built.
+
+```bash
+set -euo pipefail
+w=$(mktemp -d /tmp/obscriptbridge.XXXXXXXX)
+sdk="$HOME/tools/xwin-x64"
+git clone https://github.com/ianpatt/obse64.git "$w/source"
+git -C "$w/source" checkout --detach 09bdc6155032c19045feba876886465de0c71743
+cat > "$w/no-lto.cmake" <<'CMAKE'
+if(PROJECT_NAME STREQUAL "umbrella")
+  cmake_language(DEFER CALL set_target_properties obse64 obse64_loader obse64_common
+                 PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+endif()
+CMAKE
+CXXFLAGS='-Wno-invalid-token-paste -Wno-c++11-narrowing' \
+  cmake -B "$w/build" -S "$w/source" -G Ninja --toolchain "$PWD/cmake/x64.cmake" \
+    -DXWIN="$sdk" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_PROJECT_INCLUDE="$w/no-lto.cmake"
+for lib in Shlwapi Version Wintrust Crypt32; do
+  target=$(find "$sdk/Windows Kits" -ipath "*/um/x64/$lib.lib" -print -quit)
+  test -n "$target"
+  ln -s "$target" "$w/build/$lib.lib"
+done
+cmake --build "$w/build" --parallel 8
+```
+
+With the default ThinLTO cross-build, the bridge loaded but startup stopped before
+the DataLoaded message. The Wine fault log showed a read at 0x08FBA4A0, the
+unrelocated command table RVA. With interprocedural optimization off, objdump
+showed `.CRT$XCL` in Relocation.cpp.obj and `.CRT$XCU` in GameScript.cpp.obj
+and OBSE64 reached its initialization-complete log. This is specific to the tested
+cross-build. The source checkout stays clean.
+
+## Stage a clean session
+
+Use a clean Remastered installation. This example assumes a standard Steam
+library. Set `CURSOR_PNG` to a small local cursor PNG such as an
+8×8 transparent image. A private X11 socket directory avoids
+the Gamescope socket ownership error in a user namespace.
+
+```bash
+steam="$HOME/.local/share/Steam"
+game="$steam/steamapps/common/Oblivion Remastered"
+bin="$w/game/OblivionRemastered/Binaries/Win64"
+pilot="$bin/OBSE/Plugins/OBScriptBridge"
+mkdir -p "$w/game/Engine" "$w/game/OblivionRemastered"/{Binaries,Content,Plugins}
+mkdir -p "$w"/{compat,cache,slr-var,x11}
+chmod 1777 "$w/x11"
+touch "$w/runtime-ref"
+cp "$CURSOR_PNG" "$w/cursor.png"
+cp -a "$game/OblivionRemastered.exe" "$w/game/"
+cp -a "$game/OblivionRemastered/Binaries/Win64" "$w/game/OblivionRemastered/Binaries/"
+test ! -e "$bin/OBSE"
+cp "$w/build/obse64_loader/obse64_loader.exe" "$w/build/obse64/obse64_1_512_105.dll" "$bin/"
+mkdir -p "$pilot"
+cp build/OBScriptBridge.dll "$pilot.dll"
+python3 tools/pilot_fixture.py --esp "$steam/steamapps/common/Oblivion/Data/Maskar's Oblivion Overhaul.esp" --out "$w/input"
+cp "$w/input/pair.bin" "$pilot/"
+python3 tools/refute.py "$pilot" --emit-expanded
+nonce=$(openssl rand -hex 16)
+printf '%s\n' "$nonce" > "$pilot/nonce.txt"
+test ! -e "$pilot/result.txt"
+test ! -e "$pilot/bridge.log"
+sha256sum "$bin"/*Shipping.exe "$bin"/obse64* "$pilot.dll" "$pilot"/*.bin
+```
+
+## Launch and verify
+
+Check the installed runtime branch before using the example. The local Steam
+Runtime 4 selected `steamrt4_platform_4.0.20261110.268882`. If it changes, replace
+that path with the active version's `files/.ref`. The writable bind is for a
+private lock file. Without it this runtime refused to start on a read-only mount.
+
+```bash
+slr="$steam/steamapps/common/SteamLinuxRuntime_4"
+proton=/usr/share/steam/compatibilitytools.d/proton-cachyos-slr/proton
+ref="$slr/steamrt4_platform_4.0.20261110.268882/files/.ref"
+test -f "$ref"
+(
+  export STEAM_COMPAT_CLIENT_INSTALL_PATH="$steam"
+  export STEAM_COMPAT_DATA_PATH="$w/compat"
+  export STEAM_COMPAT_INSTALL_PATH="$w/game"
+  export SteamAppId=2623190 SteamGameId=2623190
+  export XDG_CACHE_HOME="$w/cache" VKD3D_SHADER_CACHE_PATH="$w/cache"
+  export PRESSURE_VESSEL_VARIABLE_DIR="$w/slr-var"
+  export PRESSURE_VESSEL_FILESYSTEMS_RW="$w"
+  export PROTON_LOG=1 PROTON_LOG_DIR="$w"
+  cd "$bin"
+  exec timeout -k 8 900 bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc \
+    --bind /tmp /tmp --bind "$w/x11" /tmp/.X11-unix \
+    --bind "$XDG_RUNTIME_DIR" "$XDG_RUNTIME_DIR" \
+    --ro-bind "$game/Engine" "$w/game/Engine" \
+    --ro-bind "$game/OblivionRemastered/Content" "$w/game/OblivionRemastered/Content" \
+    --ro-bind "$game/OblivionRemastered/Plugins" "$w/game/OblivionRemastered/Plugins" \
+    --bind "$w/runtime-ref" "$ref" --die-with-parent --chdir "$bin" -- \
+    gamescope --backend headless -W 1280 -H 720 -w 1280 -h 720 -r 60 --framerate-limit 15 \
+      --cursor "$w/cursor.png" -- "$slr/_v2-entry-point" --verb=waitforexitandrun -- \
+      "$proton" waitforexitandrun "$bin/obse64_loader.exe" -waitforclose
+) > "$w/launch.log" 2>&1 &
+session=$!
+```
+
+Gamescope exiting zero is insufficient evidence. Watch for `suite completed`
+in `$pilot/bridge.log`. The listener is invoked when the game reports its form
+data loaded. Cold shader compilation can take several minutes before this point.
+
+```bash
+logs="$w/compat/pfx/drive_c/users/steamuser/Documents/My Games/Oblivion Remastered/OBSE/Logs"
+cat "$logs/obse64.txt" "$pilot/bridge.log"
+grep -Ei 'Loaded .*OblivionRemastered-Win64-Shipping.exe|Loaded .*obse64_1_512_105.dll|Loaded .*OBScriptBridge.dll' "$w"/steam-2623190*.log
+head -1 "$pilot/result.txt"
+tail -1 "$pilot/result.txt"
+python3 tools/refute.py "$pilot" --expanded --plugin-log --nonce "$nonce"
+```
+
+Check OBSE64's version and registration. Compare the Wine process ID
+(hexadecimal in the Proton trace) to the decimal Windows ID recorded by the
+bridge. The bridge records type 2 delivery in its own log and result header.
+OBSE64's separate diagnostic log can stay buffered until game shutdown.
+Inspect it again after exit and keep all the logs before another launch.
+
+## Close only the private game
+
+After verification, request a normal window close on the private X11 display.
+The checks below require one matching window and a process in the test mirror.
+If these checks fail, inspect the private session before intervening. The
+900-second limit is a fallback and a timeout is an abnormal exit.
+
+```bash
+display=$(sed -n 's/.*Starting Xwayland on :\([0-9][0-9]*\).*/\1/p' "$w/launch.log" | tail -1)
+test -n "$display"
+test -S "$w/x11/X$display"
+bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc \
+  --bind "$w/x11" /tmp/.X11-unix --setenv DISPLAY ":$display" -- \
+  bash -eu -c '
+    win=$(xdotool search --onlyvisible --name "^The Elder Scrolls IV: Oblivion Remastered *$")
+    [[ $win =~ ^[0-9]+$ ]]
+    pid=$(xdotool getwindowpid "$win")
+    [[ $(readlink "/proc/$pid/cwd") == "$1" ]]
+    xdotool windowquit "$win"
+  ' _ "$bin"
+wait "$session"
+cat "$logs/obse64.txt"
+```

@@ -14,3 +14,5 @@ result.txt
 nonce.txt
 __pycache__/
 .ruff_cache/
+lookup.inc
+MooClassicResults.txt

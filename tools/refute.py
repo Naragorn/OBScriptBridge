@@ -18,6 +18,11 @@ from pathlib import Path
 # SHA-256 of MOO1 metadata + both original SCDA payloads from MOO 5.0.7.
 PAIR_SHA256 = "b7f0c9f9537496f368e1d77476a8c71990b681d1ab968ed71df1e2c87b901167"
 BASE_SHA256 = "fec9d77495b7fa8d093a5461dedcbf21dea3a2dfdc6f02d4b3a9ec2618ec2147"
+# Original xOBSE run 20261220-144207-slot1. See EVIDENCE.md for the encoding.
+EXPANDED_SHA256 = "77441444ab4c38eb617358e2d2ed28faa767859d7019500ac153a1cb4c1d22f2"
+CLASSIC_RETURNS_SHA256 = (
+    "07ded9450bf85c73d91cc706029c195480f60e5c87ce66da9c36a14112c61546"
+)
 ROW = struct.Struct("<ii6I")
 MAX_ROWS = 100000
 DIRECTIONS = (0, 1, 2, 4, 8)
@@ -160,6 +165,9 @@ def verify(
         raise ValueError("Expected the complete base case set")
     if require_expanded and data != expanded():
         raise ValueError("Expected the complete expanded case set")
+    if require_expanded and case_digest != EXPANDED_SHA256:
+        raise ValueError("Inputs differ from the classic reference run")
+    returns = bytearray()
     with (root / "result.txt").open(encoding="ascii") as proof:
         pid = check_header(
             proof.readline().removesuffix("\n"),
@@ -177,9 +185,16 @@ def verify(
             actual = proof.readline().removesuffix("\n")
             if actual != expected:
                 raise ValueError(f"Case {i} returned {actual!r}, expected {expected!r}")
+            if require_expanded:
+                returns.append(int(actual.split(" ", 2)[1]))
             count += 1
         if proof.readline().removesuffix("\n") != f"PASS {count}" or proof.read(1):
             raise ValueError("Missing or invalid trailer or surplus rows")
+    if (
+        require_expanded
+        and hashlib.sha256(returns).hexdigest() != CLASSIC_RETURNS_SHA256
+    ):
+        raise ValueError("Results differ from the classic reference run")
     return count
 
 
