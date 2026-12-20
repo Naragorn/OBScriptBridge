@@ -13,6 +13,7 @@ from pathlib import Path
 import chain_fixture
 import generator_fixture
 import pilot_fixture as pilot
+import rooms_slots
 
 
 def field(tag, data):
@@ -28,7 +29,15 @@ def group(tag, form, body):
     return struct.pack("<4sI4sII", b"GRUP", len(child) + 20, tag, 0, 0) + child
 
 
-def encode(terrain, events, *, chain=False, generator=False):
+def schema(chain, generator, rooms):
+    if rooms:
+        return rooms_slots
+    if generator:
+        return generator_fixture
+    return chain_fixture if chain else None
+
+
+def encode(terrain, events, *, chain=False, generator=False, rooms=False):
     if (terrain, events) != (1465, 1694):
         raise ValueError("Unexpected MOO array slot IDs")
     # Two top-level groups and one record in each. The sole master is index 0.
@@ -41,10 +50,9 @@ def encode(terrain, events, *, chain=False, generator=False):
     # A declarations-only script consists of the script-name opcode, no blocks.
     scda = struct.pack("<HH", 0x1D, 0)
     slots = ((terrain, b"dungeonmap", 0), (events, b"dungeonmapevent", 0))
-    if generator:
-        slots = generator_fixture.SLOTS
-    elif chain:
-        slots = chain_fixture.SLOTS
+    fixture = schema(chain, generator, rooms)
+    if fixture:
+        slots = fixture.SLOTS
     highest = max(index for index, _, _ in slots)
     source = b"scn OBScriptBridgeQuestScript\r\n" + b"".join(
         (b"short " if kind else b"float ") + name + b"\r\n" for _, name, kind in slots
@@ -76,6 +84,7 @@ def with_storage(esp):
         encode(1465, 1694),
         encode(1465, 1694, chain=True),
         encode(1465, 1694, generator=True),
+        encode(1465, 1694, rooms=True),
     ):
         raise ValueError("Expected a known two-record probe")
     names = [f"v{i}".encode() for i in range(1, 1807)]
@@ -117,14 +126,14 @@ def with_storage(esp):
     return bytes(output)
 
 
-def generate(data, *, chain=False, generator=False):
+def generate(data, *, chain=False, generator=False, rooms=False):
     pair = pilot.extract(data)
     terrain, events = struct.unpack_from("<II", pair, 8)
-    if chain or generator:
+    fixture = schema(chain, generator, rooms)
+    if fixture:
         scripts = chain_fixture.select(pilot.records(data))
-        fixture = generator_fixture if generator else chain_fixture
         fixture.check_slots(scripts[pilot.QUEST_SCRIPT])
-    return encode(terrain, events, chain=chain, generator=generator)
+    return encode(terrain, events, chain=chain, generator=generator, rooms=rooms)
 
 
 def write_private(directory, payload):
@@ -150,10 +159,18 @@ def main():
         action="store_true",
         help="Include Phase 5 generator slots and the Phase 4 chain",
     )
+    parser.add_argument(
+        "--rooms",
+        action="store_true",
+        help="Include Phase 6 room slots and both earlier chains",
+    )
     args = parser.parse_args()
     try:
         payload = generate(
-            args.esp.read_bytes(), chain=args.chain, generator=args.generator
+            args.esp.read_bytes(),
+            chain=args.chain,
+            generator=args.generator,
+            rooms=args.rooms,
         )
         if args.storage:
             payload = with_storage(payload)

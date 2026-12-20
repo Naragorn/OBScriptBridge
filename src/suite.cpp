@@ -3,6 +3,7 @@
 #include "fixture.hpp"
 #include "generator.hpp"
 #include "live.hpp"
+#include "rooms.hpp"
 #include <bit>
 #include <fstream>
 #include <vector>
@@ -85,6 +86,9 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
     auto bank = root / "chain.bin", moves = root / "tunnel.bin", ids = root / "events.bin";
     auto proof = root / "chain.txt";
     auto input = root / "generator.bin", output = root / "generator.txt";
+    auto roomFile = root / "rooms.bin", roomTrace = root / "rooms.txt";
+    require(!fs::exists(roomTrace), "previous room trace");
+    require(!fs::exists(roomFile) || fs::exists(input), "missing generator for rooms");
     require(!fs::exists(output), "previous generator trace");
     require(!fs::exists(proof), "previous chain trace");
     if (!fs::exists(bank) && !fs::exists(moves) && !fs::exists(ids) && !fs::exists(input))
@@ -111,6 +115,16 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
     out.open(output, std::ios::binary);
     out << "GEN5 " << id << " " << pid << " " << slots.id() << " ";
     generator::exercise(generatorProgram, pair, slots, out);
+    out.close();
+    if (!fs::exists(roomFile))
+        return;
+    auto data = read(roomFile, 8007);
+    require(digest(data) == "e62546114f01636aa9f8d90e712a73c714811cd9c85a0a4044b791410c698335",
+            "unexpected room bytecode");
+    auto roomProgram = rooms::decode(data, raw);
+    out.open(roomTrace, std::ios::binary);
+    out << "ROOM6 " << id << " " << pid << " " << slots.id() << " ";
+    rooms::exercise(roomProgram, generatorProgram, pair, slots, out);
     out.close();
 }
 } // namespace

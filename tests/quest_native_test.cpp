@@ -1,3 +1,4 @@
+#include "host_slots.hpp"
 #include "quest_native.hpp"
 #include <cassert>
 #include <cstring>
@@ -102,6 +103,21 @@ constexpr std::array<Word, 63> generatorIds{
     1708, 1709, 1710, 1711, 1714, 1715, 1716, 1721, 1722, 1723, 1724, 1725, 1726, 1731, 1732, 1733,
     1734, 1740, 1741, 1742, 1747, 1748, 1762, 1763, 1793, 1794, 1795, 1796, 1818, 1828, 1739};
 static_assert(generator::slots == generatorIds);
+constexpr std::array<Word, 27> roomExtras{1797, 1743, 1744, 1745, 1746, 1778, 1779, 1780, 1781,
+                                          1782, 1783, 1784, 1785, 1786, 1787, 1788, 1789, 1790,
+                                          1820, 1821, 1822, 1823, 1824, 1825, 1826, 1827, 1905};
+constexpr Word slotId(std::size_t i) {
+    return i < generatorIds.size() ? generatorIds[i] : roomExtras[i - generatorIds.size()];
+}
+static_assert(rooms::slots.size() == 90);
+static_assert([] {
+    for (std::size_t i = 0; i < rooms::slots.size(); ++i) {
+        const bool array = i < 9 || (i >= 13 && i < 19) || i == 63;
+        if (rooms::slots[i] != slotId(i) || rooms::isArray(slotId(i)) != array)
+            return false;
+    }
+    return true;
+}());
 constexpr const char *names[]{"dungeonmap",
                               "dungeonmapheight",
                               "dungeonmapevent",
@@ -164,20 +180,50 @@ constexpr const char *names[]{"dungeonmap",
                               "id_dungeon_treasure_gold",
                               "ini_outpost_tunnel_gate",
                               "id_dungeon_reserved",
-                              "dungeondoorwaystotal"};
-static_assert(std::size(names) == generatorIds.size());
+                              "dungeondoorwaystotal",
+                              "dungeoneventdifficulties",
+                              "currentgateroomx",
+                              "currentgateroomy",
+                              "currentgateroomsizex",
+                              "currentgateroomsizey",
+                              "currentoutpostdifficulty",
+                              "ini_outpost_easy_bronze",
+                              "ini_outpost_easy_iron",
+                              "ini_outpost_easy_silver",
+                              "ini_outpost_easy_gold",
+                              "ini_outpost_normal_bronze",
+                              "ini_outpost_normal_iron",
+                              "ini_outpost_normal_silver",
+                              "ini_outpost_normal_gold",
+                              "ini_outpost_hard_bronze",
+                              "ini_outpost_hard_iron",
+                              "ini_outpost_hard_silver",
+                              "ini_outpost_hard_gold",
+                              "ini_outpost_iron_enemies_min",
+                              "ini_outpost_iron_enemies_max",
+                              "ini_outpost_bronze_enemies_min",
+                              "ini_outpost_bronze_enemies_max",
+                              "ini_outpost_silver_enemies_min",
+                              "ini_outpost_silver_enemies_max",
+                              "ini_outpost_gold_enemies_min",
+                              "ini_outpost_gold_enemies_max",
+                              "ini_outpost_deco_clutter_treasure"};
+static_assert(std::size(names) == generatorIds.size() + roomExtras.size());
 
 template <std::size_t N> struct SparseMemory : Memory {
     std::array<Block<0x28>, N> definitions;
     std::array<Block<0x18>, N> records;
     std::array<Block<0x10>, N> decl, live;
     SparseMemory() {
-        script.put(0x3c, N == expected.size() ? 1819u : 1828u);
+        constexpr Word highest = N == expected.size()       ? 1819u
+                                 : N == generatorIds.size() ? 1828u
+                                                            : 1905u;
+        script.put(0x3c, highest);
         for (std::size_t i = 0; i < N; ++i) {
-            definitions[i].put(0, generatorIds[i]);
+            definitions[i].put(0, slotId(i));
             definitions[i].put(0x18, names[i]);
-            records[i].put(0, generatorIds[i]);
-            const bool scalar = (i >= 9 && i < 13) || i >= 19;
+            records[i].put(0, slotId(i));
+            const bool scalar = (i >= 9 && i < 13) || (i >= 19 && i != 63);
             definitions[i].bytes[0x10] = records[i].bytes[0x10] = scalar;
             decl[i].put(0, definitions[i].ptr());
             live[i].put(0, records[i].ptr());
@@ -193,13 +239,14 @@ template <std::size_t N> struct SparseMemory : Memory {
 };
 using ChainMemory = SparseMemory<expected.size()>;
 using GeneratorMemory = SparseMemory<generatorIds.size()>;
+using RoomsMemory = SparseMemory<std::size(names)>;
 
 template <std::size_t N>
 bool chainCondition(void *owner, void *target, void *argument, double *out) {
     auto &memory = *static_cast<SparseMemory<N> *>(active);
     assert(!owner && target == memory.quest.ptr());
     for (std::size_t i = 0; i < N; ++i) {
-        if (generatorIds[i] == reinterpret_cast<std::uintptr_t>(argument)) {
+        if (slotId(i) == reinterpret_cast<std::uintptr_t>(argument)) {
             ++memory.calls;
             std::memcpy(out, memory.records[i].bytes + 8, 8);
             if (memory.bad)
@@ -280,6 +327,7 @@ void checkGenerator() {
     reject([&] { slots.write(58, 1); });
     rejectGenerator([](auto &v) { v.script.put(0x3c, 1819u); });
     rejectGenerator([](auto &v) { v.script.put(0x3c, 1829u); });
+    rejectGenerator([](auto &v) { v.script.put(0x3c, 1905u); });
     rejectGenerator([](auto &v) { v.definitions[16].bytes[0x10] = 1; });
     rejectGenerator([](auto &v) { v.records[13].bytes[0x10] = 1; });
     rejectGenerator([](auto &v) { v.records[19].bytes[0x10] = 0; });
@@ -290,9 +338,57 @@ void checkGenerator() {
     rejectGenerator([](auto &v) { v.records[19].put(0, 1694u); });
     rejectGenerator([](auto &v) { v.records[19].put(0, 1797u); });
 }
+template <class F> void rejectRooms(F mutate) {
+    RoomsMemory m;
+    mutate(m);
+    reject([&] { bind(m); });
+    assert(m.calls == 0);
+}
+void checkRooms() {
+    RoomsMemory m;
+    auto slots = bind(m);
+    HostSlots host;
+    for (std::size_t i = 0; i < std::size(names); ++i) {
+        auto id = slotId(i);
+        assert(!host.read(id) && !slots.read(id));
+        host.write(id, i + 1);
+        slots.write(id, i + 1);
+    }
+    for (std::size_t i = 0; i < std::size(names); ++i) {
+        assert(host.read(slotId(i)) == i + 1 && slots.read(slotId(i)) == i + 1);
+        slots.write(slotId(i), 0);
+    }
+    assert(m.calls == 180);
+    for (Word bad : {0u, 1777u, 1791u, 1798u, 1904u, 1906u, 0xffffffffu}) {
+        reject([&] { slots.read(bad); });
+        reject([&] { host.read(bad); });
+    }
+    for (Word id : {1797u, 1743u, 1905u}) {
+        for (double invalid : {-1., 0.1, 4294967296., std::numeric_limits<double>::quiet_NaN()})
+            reject([&] { slots.write(id, invalid); });
+        assert(!slots.read(id));
+    }
+    m.bad = true;
+    reject([&] { slots.read(1905); });
+    m.bad = false;
+    m.live[63].put(0, m.definitions[63].ptr());
+    reject([&] { slots.write(1743, 1); });
+    rejectRooms([](auto &v) { v.script.put(0x3c, 1828u); });
+    rejectRooms([](auto &v) { v.script.put(0x3c, 1904u); });
+    rejectRooms([](auto &v) { v.definitions[63].bytes[0x10] = 1; });
+    rejectRooms([](auto &v) { v.records[63].bytes[0x10] = 1; });
+    rejectRooms([](auto &v) { v.records[64].bytes[0x10] = 0; });
+    rejectRooms([](auto &v) { v.definitions.back().put(0x18, names[63]); });
+    rejectRooms([](auto &v) { v.live[64].put(8, v.live[62].ptr()); });
+    rejectRooms([](auto &v) { v.decl.back().put(8, v.decl[63].ptr()); });
+    rejectRooms([](auto &v) { v.live[64].put(0, v.definitions[64].ptr()); });
+    rejectRooms([](auto &v) { v.records[63].put(0, 1706u); });
+    rejectRooms([](auto &v) { v.records.back().put(0, 1904u); });
+}
 } // namespace
 
 int main() {
+    checkRooms();
     checkGenerator();
     checkChain();
     Memory m;

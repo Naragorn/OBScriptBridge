@@ -7,7 +7,7 @@ namespace bridge::native {
 namespace {
 static_assert(sizeof(void *) == 8 && sizeof(double) == 8);
 constexpr Word mapSlot = chain::slots[0], eventSlot = chain::slots[2];
-constexpr Word chainMax = 1819, generatorMax = 1828;
+constexpr Word chainMax = 1819, generatorMax = 1828, roomsMax = 1905;
 constexpr std::array slotNames{"dungeonmap",
                                "dungeonmapheight",
                                "dungeonmapevent",
@@ -70,9 +70,36 @@ constexpr std::array slotNames{"dungeonmap",
                                "id_dungeon_treasure_gold",
                                "ini_outpost_tunnel_gate",
                                "id_dungeon_reserved",
-                               "dungeondoorwaystotal"};
-static_assert(slotNames.size() == generator::slots.size());
-using Records = std::array<void *, generator::slots.size()>;
+                               "dungeondoorwaystotal",
+                               "dungeoneventdifficulties",
+                               "currentgateroomx",
+                               "currentgateroomy",
+                               "currentgateroomsizex",
+                               "currentgateroomsizey",
+                               "currentoutpostdifficulty",
+                               "ini_outpost_easy_bronze",
+                               "ini_outpost_easy_iron",
+                               "ini_outpost_easy_silver",
+                               "ini_outpost_easy_gold",
+                               "ini_outpost_normal_bronze",
+                               "ini_outpost_normal_iron",
+                               "ini_outpost_normal_silver",
+                               "ini_outpost_normal_gold",
+                               "ini_outpost_hard_bronze",
+                               "ini_outpost_hard_iron",
+                               "ini_outpost_hard_silver",
+                               "ini_outpost_hard_gold",
+                               "ini_outpost_iron_enemies_min",
+                               "ini_outpost_iron_enemies_max",
+                               "ini_outpost_bronze_enemies_min",
+                               "ini_outpost_bronze_enemies_max",
+                               "ini_outpost_silver_enemies_min",
+                               "ini_outpost_silver_enemies_max",
+                               "ini_outpost_gold_enemies_min",
+                               "ini_outpost_gold_enemies_max",
+                               "ini_outpost_deco_clutter_treasure"};
+static_assert(slotNames.size() == rooms::slots.size());
+using Records = std::array<void *, rooms::slots.size()>;
 constexpr char fileName[] = "OBScriptBridge.esp";
 constexpr char questName[] = "OBScriptBridgeQuest";
 
@@ -86,6 +113,8 @@ std::size_t schemaSize(Word highest) {
         return chain::slots.size();
     case generatorMax:
         return generator::slots.size();
+    case roomsMax:
+        return rooms::slots.size();
     default:
         throw Error("unexpected native quest maximum slot");
     }
@@ -98,9 +127,10 @@ std::size_t slotIndex(Word slot, std::size_t count) {
     }
     // Lookup is constant-time even when revalidating all links on every read.
     static constexpr auto indices = [] {
-        std::array<std::uint8_t, generatorMax + 1> result{};
-        for (std::size_t i = 0; i < generator::slots.size(); ++i)
-            result[generator::slots[i]] = static_cast<std::uint8_t>(i + 1);
+        static_assert(rooms::slots.size() <= 255);
+        std::array<std::uint8_t, roomsMax + 1> result{};
+        for (std::size_t i = 0; i < rooms::slots.size(); ++i)
+            result[rooms::slots[i]] = static_cast<std::uint8_t>(i + 1);
         return result;
     }();
     require(slot < indices.size() && indices[slot] && indices[slot] <= count,
@@ -130,7 +160,7 @@ Records records(void *node, bool definitions, std::size_t count) {
         const auto slot = field<Word>(item, 0);
         const auto index = slotIndex(slot, count);
         require(!result[index] &&
-                    field<unsigned char>(item, 0x10) == (generator::isArray(slot) ? 0 : 1),
+                    field<unsigned char>(item, 0x10) == (rooms::isArray(slot) ? 0 : 1),
                 "duplicate or mistyped quest variable");
         if (definitions)
             require(named(pointer(item, 0x18), slotNames[index]), "wrong native slot name");

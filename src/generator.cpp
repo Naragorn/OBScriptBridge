@@ -1,4 +1,5 @@
 #include "generator.hpp"
+#include "rooms.hpp"
 #include <algorithm>
 namespace bridge::generator {
 namespace {
@@ -35,10 +36,13 @@ const Function &Program::get(Word id) const {
         return base.alcove;
     return scripts[scriptIndex(id)].function;
 }
+Word Program::target(Word source, Word ref) const {
+    auto id = scripts[scriptIndex(source)].target(ref);
+    require(id != events && id != tiles, "initialization block is not callable");
+    return id;
+}
 const Function &Program::lookup(Word source, Word ref) const {
-    auto target = scripts[scriptIndex(source)].target(ref);
-    require(target != events && target != tiles, "initialization block is not callable");
-    return get(target);
+    return get(target(source, ref));
 }
 Program decode(Bytes raw, Bytes chainData, const chain::Program &previous) {
     Program p;
@@ -66,6 +70,8 @@ Program decode(Bytes raw, Bytes chainData, const chain::Program &previous) {
 }
 
 void Runtime::enter(Word script) {
+    if (rooms)
+        rooms->enter(script);
     switch (script) {
     case parent:
         ++counters.parent;
@@ -96,16 +102,20 @@ void Runtime::enter(Word script) {
         break;
     }
 }
+Word nextDraw(Word &state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
 int Runtime::percent(Word script, int index) {
     ++counters.draws;
+    if (rooms)
+        return rooms->percent(script, index);
     // For the mixed run all script frames consume one reproducible stream.
     // The pinned bytecode controls the order and number of draws.
-    if (randomState) {
-        randomState ^= randomState << 13;
-        randomState ^= randomState >> 17;
-        randomState ^= randomState << 5;
-        return static_cast<int>(randomState % 100);
-    }
+    if (randomState)
+        return static_cast<int>(nextDraw(randomState) % 100);
     switch (script) {
     case parent:
         return rolls.stairs;
@@ -250,6 +260,9 @@ void report(const chain::Session &s, const Runtime &runtime, const Probe &probe,
 }
 } // namespace
 
+void writeCells(const chain::Session &s, std::ostream &out) {
+    Terrain(s).write(out);
+}
 void exercise(const Program &program, const Pair &pair, QuestSlots &host, std::ostream &out) {
     bool first = true;
     for (auto probe : probes) {

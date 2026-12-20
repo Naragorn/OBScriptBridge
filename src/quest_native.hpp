@@ -1,6 +1,6 @@
 #pragma once
 #include "arrays.hpp"
-#include "generator_slots.hpp"
+#include "rooms_slots.hpp"
 #include <iosfwd>
 
 namespace bridge {
@@ -12,7 +12,7 @@ using Condition = bool (*)(void *, void *, void *, double *);
 class Binding {
     Word form{};
     void *quest{}, *script{}, *locals{}, *head{};
-    std::array<void *, generator::slots.size()> slots{};
+    std::array<void *, rooms::slots.size()> slots{};
     std::size_t count{};
     Condition condition{};
     Binding() = default;

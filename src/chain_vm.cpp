@@ -1,6 +1,8 @@
 #include "chain.hpp"
+#include "chain_numbers.hpp"
 #include "frame.hpp"
 #include "generator.hpp"
+#include "rooms.hpp"
 #include <algorithm>
 #include <string_view>
 
@@ -16,10 +18,12 @@ int integer(double value) {
 }
 bool arraySlot(const Session &s, Word slot) {
     std::span<const Word> ids = slots;
-    if (s.runtime)
+    if (s.runtime && s.runtime->rooms)
+        ids = rooms::slots;
+    else if (s.runtime)
         ids = generator::slots;
     require(std::find(ids.begin(), ids.end(), slot) != ids.end(), "unknown chain slot");
-    return generator::isArray(slot);
+    return rooms::isArray(slot);
 }
 
 enum class Kind { number, local, scalar, root, child, cell, key, constructed };
@@ -32,26 +36,27 @@ Value constant(int n) {
     return {Kind::number, n};
 }
 
-struct Stack {
-    std::array<Value, 16> stack{};
+template <class T> struct Stack {
+    std::array<T, 16> stack{};
     unsigned count{};
-    void push(Value v) {
+    void push(T v) {
         require(count < stack.size(), "too many operands");
         stack[count++] = v;
     }
-    Value pop() {
+    T pop() {
         require(count != 0, "missing operand");
         return stack[--count];
     }
-    Value finish() {
+    T finish() {
         require(count == 1, "unbalanced expression");
         return pop();
     }
 };
 
+using ScriptFrame = LocalFrame<double, 27>;
 struct Machine {
     Session &s;
-    Frame f;
+    ScriptFrame f;
     std::span<const int> rolls;
     Trace trace{};
 
@@ -59,14 +64,14 @@ struct Machine {
     Word questRef() const {
         if (f.script.id == initializer)
             return 4;
-        return f.script.id == generator::tiles ? 2 : 1;
+        return (f.script.id == generator::tiles || f.script.id == rooms::position) ? 2 : 1;
     }
     int number(Value v) {
         switch (v.kind) {
         case Kind::number:
             return v.data;
         case Kind::local:
-            return f.local(v.data);
+            return integer(f.local(v.data));
         case Kind::scalar:
             return integer(s.host.read(v.data));
         case Kind::cell:
@@ -90,8 +95,10 @@ struct Machine {
     }
     Value variable(Reader &in) const {
         auto type = in.byte(), ref = in.u16(), slot = in.u16();
-        if (type == 1 && !ref)
+        if (!ref) {
+            require(type == (rooms::isFloat(f.script.id, slot) ? 0u : 1u), "wrong local type");
             return {Kind::local, static_cast<int>(slot)};
+        }
         require(ref == questRef(), "wrong quest reference");
         bool root = arraySlot(s, slot);
         require(type == (root ? 3u : 1u), "wrong variable type");
@@ -188,7 +195,7 @@ struct Machine {
         }
     }
     Value extended(Reader in, bool assignment = false) {
-        Stack st;
+        Stack<Value> st;
         while (in.more()) {
             auto op = in.byte();
             if (op == 'V')
@@ -234,36 +241,61 @@ struct Machine {
         Word ref = target.u16();
         target.end();
         auto count = in.byte();
-        std::array<int, 5> arguments{};
+        std::array<double, 7> arguments{};
         require(count <= arguments.size(), "call argument limit");
-        for (Word i = 0; i < count; ++i)
-            arguments[i] = number(extended(in.field()));
+        for (Word i = 0; i < count; ++i) {
+            auto arg = extended(in.field());
+            arguments[i] = arg.kind == Kind::local ? f.local(arg.data) : number(arg);
+        }
         in.end();
         if (f.script.id == alcove) {
             require(!trace.direction && count == 3 && ref == 2 && f.script.ref == s.pair.caller.id,
                     "wrong sides reference");
-            auto dir = arguments[2];
+            auto dir = integer(arguments[2]);
             require(dir != 0, "invalid sides direction");
             trace.direction = dir;
-            trace.sides = run(s.pair, {arguments[0], arguments[1], dir}, s.quest);
+            trace.sides = run(s.pair, {integer(arguments[0]), integer(arguments[1]), dir}, s.quest);
             return trace.sides.value;
         }
         require(s.runtime && nesting < 8, "unexpected nested call");
-        auto &script = s.runtime->scripts.lookup(f.script.id, ref);
+        auto &base = s.runtime->scripts;
+        auto *ctx = s.runtime->rooms;
+        auto &script =
+            ctx ? ctx->program.lookup(base, f.script.id, ref) : base.lookup(f.script.id, ref);
         if (f.script.id == generator::scheduler && script.id == generator::parent) {
-            require(count == 2 && arguments[0] == 1, "unexpected digger");
-            auto d = arguments[1];
+            int id = integer(arguments[0]), d = integer(arguments[1]);
+            require(count == 2 && (ctx ? (id >= 1 && id < 30) : id == 1), "unexpected digger");
             require(d == 1 || d == 2 || d == 4 || d == 8, "unexpected tunnel direction");
+            if (ctx)
+                ctx->moves.emplace_back(id, d);
             s.runtime->route.push_back(static_cast<char>('0' + d));
         }
-        Machine child{s, Frame{script}, {}};
+        Machine child{s, ScriptFrame{script}, {}};
         child.nesting = nesting + 1;
         child.execute({script.code}, std::span(arguments).first(count));
         return child.trace.result;
     }
-    int command(Word op, Reader args) {
-        int result;
-        if (op == 0x1769) {
+    double commandNumber(Reader &args) {
+        auto type = args.byte();
+        if (type == 'z')
+            return real(args);
+        auto id = args.u16();
+        require(type == (rooms::isFloat(f.script.id, id) ? 'f' : 's'), "bad numeric operand");
+        return f.local(id);
+    }
+    double command(Word op, Reader args) {
+        double result;
+        if (op == 0x1416 || op == 0x1417) {
+            require(s.runtime && s.runtime->rooms, "unexpected room math");
+            require(args.u16() == (op == 0x1416 ? 1u : 2u), "invalid math arity");
+            double n = commandNumber(args);
+            if (op == 0x1416)
+                result = std::abs(n);
+            else {
+                double upper = commandNumber(args);
+                result = rangeDraw(n, upper, s.runtime->rooms->fraction(f.script.id));
+            }
+        } else if (op == 0x1769) {
             args.expect(1);
             result = number(extended(args.field()));
         } else if (op == 0x1767) {
@@ -286,73 +318,48 @@ struct Machine {
         args.end();
         return result;
     }
-    static int classic(Word op, int a, int b, Reader &in) {
-        switch (op) {
-        case '=':
-            in.expect('=');
-            return a == b;
-        case '!':
-            in.expect('=');
-            return a != b;
-        case '&':
-            in.expect('&');
-            return a && b;
-        case '|':
-            in.expect('|');
-            return a || b;
-        case '*':
-            return integer(a * b);
-        case '<':
-        case '>':
-            if (in.more() && in.tail.front() == '=') {
-                in.expect('=');
-                return op == '<' ? a <= b : a >= b;
-            }
-            return op == '<' ? a < b : a > b;
-        case '+':
-            return integer(a + b);
-        case '-':
-            return integer(a - b);
-        default:
-            throw Error("unsupported classic operator");
-        }
-    }
-    int expression(Reader &line) {
+    double expression(Reader &line) {
         Reader in{line.take(line.u16())};
-        Stack st;
+        Stack<double> st;
         while (in.more()) {
             in.expect(' ');
-            auto op = in.byte();
-            if (op == 's')
-                st.push(constant(f.local(in.u16())));
-            else if (op == 'r') {
+            auto op = in.tail.empty() ? 0 : in.tail.front();
+            if (op >= '0' && op <= '9') {
+                st.push(decimal(in));
+                continue;
+            }
+            in.byte();
+            if (op == 's' || op == 'f') {
+                Word slot = in.u16();
+                require(rooms::isFloat(f.script.id, slot) == (op == 'f'), "wrong operand type");
+                st.push(f.local(slot));
+            } else if (op == 'r') {
                 require(in.u16() == questRef(), "wrong scalar quest");
                 in.expect('s');
                 auto id = in.u16();
                 require(!arraySlot(s, id), "not a scalar");
-                st.push(constant(integer(s.host.read(id))));
+                st.push(integer(s.host.read(id)));
             } else if (op == 'X') {
                 auto cmd = in.u16();
-                st.push(constant(command(cmd, {in.take(in.u16())})));
+                st.push(command(cmd, {in.take(in.u16())}));
             } else if (op == '~')
-                st.push(constant(integer(-number(st.pop()))));
-            else if (op >= '0' && op <= '9') {
-                int n = op - '0';
-                while (in.more() && in.tail.front() >= '0' && in.tail.front() <= '9')
-                    n = integer(n * 10 + int(in.byte()) - '0');
-                st.push(constant(n));
-            } else {
-                auto right = number(st.pop());
-                st.push(constant(classic(op, number(st.pop()), right, in)));
+                st.push(-st.pop());
+            else {
+                auto right = st.pop();
+                st.push(classic(op, st.pop(), right, in));
             }
         }
-        return number(st.finish());
+        auto n = st.finish();
+        require(std::isfinite(n), "nonfinite expression");
+        return n;
     }
     void set(Reader &line) {
         auto op = line.byte();
-        if (op == 's') {
+        if (op == 's' || op == 'f') {
             auto slot = line.u16();
-            f.local(slot) = expression(line);
+            require(rooms::isFloat(f.script.id, slot) == (op == 'f'), "wrong Set target type");
+            auto n = expression(line);
+            f.local(slot) = op == 'f' ? n : localInteger(n);
             return;
         }
         require((s.runtime || f.script.id == eventIds) && op == 'r' && line.u16() == questRef(),
@@ -360,7 +367,12 @@ struct Machine {
         line.expect('s');
         Word slot = line.u16();
         require(!arraySlot(s, slot) && (s.runtime || slot != 1819), "invalid scalar destination");
-        int n = expression(line);
+        int n = integer(expression(line));
+        if (s.runtime && s.runtime->rooms && slot == 1483) {
+            require(n >= 0 && n < 30, "invalid digger count");
+            auto &peak = s.runtime->rooms->peak;
+            peak = std::max(peak, n);
+        }
         s.host.write(slot, n);
         require(s.host.read(slot) == n, "event code readback");
     }
@@ -395,7 +407,11 @@ struct Machine {
         unsigned count{};
     };
     void loop(Loops &loops, Word op, Reader start, Reader &line, Reader &body, unsigned depth) {
-        require(s.runtime && f.script.id == generator::scheduler, "unexpected loop");
+        bool roomLoop = f.script.id == rooms::fit || f.script.id == rooms::create ||
+                        f.script.id == rooms::actors || f.script.id == rooms::treasure;
+        require(s.runtime &&
+                    (f.script.id == generator::scheduler || (s.runtime->rooms && roomLoop)),
+                "unexpected loop");
         auto offset = f.script.code.size() - body.tail.size();
         if (op == 0x176c) {
             require(loops.count, "unpaired loop");
@@ -416,7 +432,7 @@ struct Machine {
         else
             body.take(end - offset);
     }
-    void execute(Reader body, std::span<const int> args) {
+    void execute(Reader body, std::span<const double> args) {
         if (s.runtime)
             s.runtime->enter(f.script.id);
         const bool block = f.script.id == initializer || f.script.id == eventIds ||
@@ -424,7 +440,7 @@ struct Machine {
         if (block)
             require(args.empty(), "fragment has no arguments");
         else
-            f.bind(body, args);
+            f.bind(body, args, rooms::isFloat);
         struct Branch {
             bool taken{}, fallback{};
         };
@@ -501,8 +517,11 @@ Trace Session::execute(const Function &script, std::initializer_list<int> args,
                        std::initializer_list<int> rolls) {
     for (int value : args)
         integer(value);
-    Machine vm{*this, Frame{script}, rolls};
-    vm.execute({script.code}, args);
+    Machine vm{*this, ScriptFrame{script}, rolls};
+    std::array<double, 7> parameters{};
+    require(args.size() <= parameters.size(), "argument limit");
+    std::copy(args.begin(), args.end(), parameters.begin());
+    vm.execute({script.code}, std::span(parameters).first(args.size()));
     return vm.trace;
 }
 
