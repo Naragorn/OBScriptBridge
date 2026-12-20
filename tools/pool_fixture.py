@@ -8,7 +8,7 @@ import quest_fixture
 import world_fixture as world
 
 
-def generate(altar):
+def generate(altar, *, extras=()):
     counts = {
         world.FLOOR: 12,
         world.WALL: 13,
@@ -26,7 +26,7 @@ def generate(altar):
             i = len(parts)
             x, y = (i % 16 - 8) * 1024, i // 16 * 1024
             parts.append(world.Part(base, x - ox, y - oy, -8192 - oz, 0))
-    return world.encode(parts, world.read_cell(altar), persistent=True)
+    return world.encode(parts, world.read_cell(altar), persistent=True, extras=extras)
 
 
 def main():

@@ -1,3 +1,6 @@
+#include "gate_native.hpp"
+#include "gate_place.hpp"
+#include "gate_state.hpp"
 #include "position.hpp"
 #include "storage.hpp"
 #include "suite.hpp"
@@ -19,6 +22,8 @@ struct Driver {
     std::array<std::uint8_t, 568> raw{};
     world::Inputs inputs;
     std::optional<world::Pool> published;
+    std::vector<world::Tile> gates;
+    int material{};
     Word quest{};
     std::string nonce;
     DWORD thread{};
@@ -50,14 +55,38 @@ void stop() noexcept {
     driver.timer = 0;
 }
 
+void publishGates(native::Lookup lookup, world::Layout &layout, std::ostream &diagnostics) {
+    std::ofstream out;
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out.open(driver.root / "gate.txt", std::ios::binary);
+    out << "GATE9 " << driver.nonce << " " << GetCurrentProcessId() << " " << driver.thread << " "
+        << driver.quest << "\n";
+    auto placement = gate::placement(lookup, driver.quest, layout.cells, out);
+    placement.commit();
+    try {
+        out.close();
+        driver.published = world::publish(lookup, driver.quest, layout.pieces, diagnostics);
+    } catch (...) {
+        placement.rollback();
+        throw;
+    }
+    driver.gates = std::move(layout.cells);
+    for (auto &tile : driver.gates)
+        if (tile.event == 43 || tile.event == 44)
+            driver.material = tile.event;
+}
+
 void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
     require(!driver.inputs.data.empty() && !driver.published, "missing or consumed room inputs");
     auto content = driver.root;
     for (int i = 0; i < 5; ++i)
         content = content.parent_path();
     const auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
-    require(hashFile(esp, 28040) ==
-                "1f84141e02fa0f60edd1b2866929b57a08918d6aab84a315af37fa97cedaf052",
+    const auto digest = hashFile(esp, 65536);
+    const bool interactive =
+        digest == "0c7d520cbd06efc6b3b4ffeec9c0e7e85cf4ed1cf6ea1c21f8f76245a9d45bc5";
+    require(interactive ||
+                digest == "1f84141e02fa0f60edd1b2866929b57a08918d6aab84a315af37fa97cedaf052",
             "expected parked world fixture");
     std::ostringstream identity;
     NativeQuest slots(base, identity);
@@ -78,7 +107,10 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
     out.flush();
 
     std::ofstream diagnostics(driver.root / "pool.log");
-    driver.published = world::publish(lookup, driver.quest, layout.pieces, diagnostics);
+    if (interactive)
+        publishGates(lookup, layout, diagnostics);
+    else
+        driver.published = world::publish(lookup, driver.quest, layout.pieces, diagnostics);
     Word id = (driver.quest & 0xff000000u) | 0xed6;
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
     for (const auto &part : *driver.published)
@@ -95,6 +127,13 @@ void inspectWorld(std::uintptr_t base, native::Lookup lookup) {
     require(slots.id() == driver.quest, "different world owner");
     std::ofstream diagnostics(driver.root / "pool.log", std::ios::app);
     world::inspect(lookup, driver.quest, *driver.published, diagnostics);
+    if (driver.material) {
+        std::ofstream gateLog;
+        gateLog.exceptions(std::ios::badbit | std::ios::failbit);
+        gateLog.open(driver.root / "gate.txt", std::ios::binary | std::ios::app);
+        gate::inspect(lookup, driver.quest, driver.gates, gateLog);
+        gateLog.close();
+    }
     std::ofstream out;
     out.exceptions(std::ios::failbit | std::ios::badbit);
     out.open(driver.root / "world.txt", std::ios::binary | std::ios::app);
@@ -133,9 +172,15 @@ void process() {
         ++driver.index;
         return;
     }
-    if (command == "position") {
+    if (command == "position" || command == "sample") {
         require(!driver.published || driver.index > 2, "inspect world before walk");
-        record(native::positionStep(lookup, driver.index, GetTickCount64()));
+        auto reading = native::positionStep(lookup, driver.index, GetTickCount64());
+        if (command == "sample") {
+            require(driver.material && driver.index > 2, "missing gate trial");
+            reading.replace(step.size() + 1, 8, command);
+            reading += gate::snapshot(gate::Reader::fromGame(base), driver.quest, driver.material);
+        }
+        record(reading);
         ++driver.index;
         return;
     }
@@ -192,7 +237,8 @@ void armTrial(const fs::path &root, world::Inputs &&inputs) {
     driver.nonce = line(root / "nonce.txt");
     require(driver.nonce.size() == 32 && line(root / "trial.txt") == driver.nonce &&
                 !fs::exists(root / "state.log") && !fs::exists(root / "world.txt") &&
-                !fs::exists(root / "pool.log") && !fs::exists(root / "step-1.txt"),
+                !fs::exists(root / "pool.log") && !fs::exists(root / "step-1.txt") &&
+                !fs::exists(root / "gate.txt"),
             "stale trial files");
     std::ifstream input(root / "pair.bin", std::ios::binary);
     require(bool(input.read(reinterpret_cast<char *>(driver.raw.data()), driver.raw.size())) &&

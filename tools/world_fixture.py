@@ -114,7 +114,7 @@ def read_cell(altar):
     return cell
 
 
-def encode(parts, cell, *, persistent=False):
+def encode(parts, cell, *, persistent=False, extras=()):
     host = bytearray(quest_fixture.encode(1465, 1694, rooms=True))
     marker = reference(FIRST, Part(0x34, 0, 0, 48, 0), 0x400)
     flags = 0x400 if persistent else 0
@@ -122,7 +122,7 @@ def encode(parts, cell, *, persistent=False):
         reference(i, part, flags) for i, part in enumerate(parts, FIRST + 1)
     )
     children = (
-        group(CELL, 8, marker + objects)
+        group(CELL, 8, marker + objects + b"".join(extras))
         if persistent
         else group(CELL, 8, marker) + group(CELL, 9, objects)
     )
@@ -134,8 +134,8 @@ def encode(parts, cell, *, persistent=False):
         "<II",
         host,
         30,
-        11 + int(not persistent) + len(parts),
-        FIRST + 1 + len(parts) - 0x01000000,
+        11 + int(not persistent) + len(parts) + len(extras),
+        FIRST + 1 + len(parts) + len(extras) - 0x01000000,
     )
     return bytes(host) + group(int.from_bytes(b"CELL", "little"), 0, block)
 

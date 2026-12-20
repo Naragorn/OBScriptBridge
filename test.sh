@@ -2,9 +2,19 @@
 # Local-only integration tests. All derived bytecode stays in a temporary directory.
 set -euo pipefail
 : "${1:?Pass the full path of a local MOO 5.0.7 ESP}"
-esp=$(realpath "$1")
+if (( $# > 2 )); then
+    echo "Usage: $0 MOO.esp [AltarESPMain.esp]" >&2
+    exit 2
+fi
+esp=$(realpath -- "$1")
+gate_inputs=("$esp")
+if (( $# == 2 )); then
+    altar=$(realpath -- "$2")
+    gate_inputs+=("$altar")
+fi
 cd "$(dirname "$0")"
 python3 -m unittest discover -s tools
+PYTHONPATH=tools python3 tests/gate_fixture_test.py "${gate_inputs[@]}"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 base=$work/base
@@ -20,7 +30,7 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
-for unit in world_plan world_native world_request; do
+for unit in world_plan world_native world_request gate_plan gate_place gate_native gate_state; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
     "$work/$unit"
 done
