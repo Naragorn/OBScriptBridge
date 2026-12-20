@@ -93,6 +93,8 @@ this baseline run. For [Phase 4](PHASE4.md#reproduce), add `--chain` to
 quest generation and stage the additional bytecode before launch.
 For [Phase 5](PHASE5.md#reproduce), select `--generator` and stage the
 chain and generator bytecode. Use `verify_generator.py` after DataLoaded.
+For [Phase 6](PHASE6.md#reproduce), select `--rooms`, stage all three
+sets of bytecode and use `verify_rooms.py` after DataLoaded.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

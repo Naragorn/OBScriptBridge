@@ -5,6 +5,12 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 6 · Rooms and keyed gates](PHASE6.md)** runs the original room
+builder, split logic and key selection through the digger loop. A seeded
+run produces a 5 × 6 side room with seven actor markers, two treasure
+markers and a gold keyhole. Four controlled runs each use three diggers
+and cover the iron, bronze, silver and gold variants.
+
 **[Phase 5 · Outpost tunnel generator](PHASE5.md)** runs the original
 MOO digger loop in the bridge. Starting with one digger and a reproducible
 stream of percent draws, MOO picks directions, checks tile keys, writes
@@ -37,8 +43,8 @@ them through Remastered’s GetQuestVariable and follows each ID to an array
 owned by the bridge. Slots return to zero before the arrays are released.
 
 **Scope.** The base test runs the pair at DataLoaded. The optional chain
-uses 13 native locals. The generator test uses 63. It covers the data
-needed for a single tunnel with rooms and splits disabled. Rendering,
+uses 13 native locals, the generator uses 63 and the room suite uses 90.
+The tests cover selected paths through MOO's map and event logic. Rendering,
 world object placement and activating gates in gameplay are outside the test.
 The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
@@ -83,8 +89,9 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-Use the [generator procedure](PHASE5.md#reproduce) for the full set of
-checks or the [chain procedure](PHASE4.md#reproduce) for Phase 4 alone.
+Use the [room procedure](PHASE6.md#reproduce) for all map probes.
+The [generator](PHASE5.md#reproduce) and [chain](PHASE4.md#reproduce)
+procedures still work independently.
 The instructions below run the base pair. The [save procedure](PHASE3.md)
 is a separate test.
 
@@ -172,6 +179,11 @@ python3 tools/compare_live.py "$classic" "$probe" \
   [generator driver](src/generator.cpp) supplies the initial digger and
   draw inputs. The [independent verifier](tools/verify_generator.py)
   predicts the route and compares each populated map coordinate.
+* [Room extraction](tools/rooms_fixture.py) checks eleven more functions.
+  The [room driver](src/rooms.cpp) includes deterministic and seeded
+  inputs. The [room model](tools/verify_rooms.py) checks digger order,
+  room fit, tile masks and the final plate, keyhole, gate, actor and
+  treasure events at their recorded coordinates.
 * [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
   attached script, variable definitions and associated live records. Each
   getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
