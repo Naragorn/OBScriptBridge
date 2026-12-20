@@ -95,6 +95,9 @@ For [Phase 5](PHASE5.md#reproduce), select `--generator` and stage the
 chain and generator bytecode. Use `verify_generator.py` after DataLoaded.
 For [Phase 6](PHASE6.md#reproduce), select `--rooms`, stage all three
 sets of bytecode and use `verify_rooms.py` after DataLoaded.
+For [Phase 7](PHASE7.md#reproduce), keep the complete Phase 6 probe
+directory, generate a scene for a fresh launch, and arm the position
+trial. Only use a disposable save in the private prefix.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

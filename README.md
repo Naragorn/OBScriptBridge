@@ -5,6 +5,12 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 7 · A walkable room](PHASE7.md)** turns the verified seed 1871
+map into a private ESP using stock Ayleid pieces. In the next game
+launch the player crossed the room, passed through the arch, reached
+the junction wall and walked back. A quickload restored the exact
+saved coordinates. [See the measured route](docs/outpost-walk.svg).
+
 **[Phase 6 · Rooms and keyed gates](PHASE6.md)** runs the original room
 builder, split logic and key selection through the digger loop. A seeded
 run produces a 5 × 6 side room with seven actor markers, two treasure
@@ -44,8 +50,9 @@ owned by the bridge. Slots return to zero before the arrays are released.
 
 **Scope.** The base test runs the pair at DataLoaded. The optional chain
 uses 13 native locals, the generator uses 63 and the room suite uses 90.
-The tests cover selected paths through MOO's map and event logic. Rendering,
-world object placement and activating gates in gameplay are outside the test.
+The tests cover selected paths through MOO's map and event logic. The
+optional scene is built before launch at twice the original grid pitch.
+Dynamic placement, actors, loot and gate activation remain outside the test.
 The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
@@ -89,7 +96,8 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-Use the [room procedure](PHASE6.md#reproduce) for all map probes.
+Use the [room procedure](PHASE6.md#reproduce) for all map probes. Keep
+that run's private inputs and results for the [walk test](PHASE7.md#reproduce).
 The [generator](PHASE5.md#reproduce) and [chain](PHASE4.md#reproduce)
 procedures still work independently.
 The instructions below run the base pair. The [save procedure](PHASE3.md)
@@ -184,6 +192,10 @@ python3 tools/compare_live.py "$classic" "$probe" \
   inputs. The [room model](tools/verify_rooms.py) checks digger order,
   room fit, tile masks and the final plate, keyhole, gate, actor and
   treasure events at their recorded coordinates.
+* [Scene builder](tools/world_fixture.py) converts verified tiles to
+  base-game references. The [route verifier](tools/verify_world.py)
+  checks the loaded scene against a new room trace and the read-only
+  [player samples](src/position.hpp) against the route.
 * [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
   attached script, variable definitions and associated live records. Each
   getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
