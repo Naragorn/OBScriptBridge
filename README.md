@@ -5,6 +5,12 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 5 · Outpost tunnel generator](PHASE5.md)** runs the original
+MOO digger loop in the bridge. Starting with one digger and a reproducible
+stream of percent draws, MOO picks directions, checks tile keys, writes
+stairs and connects levers to gates. A separate model checks all three
+grids, including the final red teleporter.
+
 **[Phase 4 · Tunnel and alcove](PHASE4.md)** starts with an empty quest.
 The original array block creates three 30×30 grids and six vectors. A
 digger writes a path, then the alcove script calls the two functions below
@@ -31,8 +37,9 @@ them through Remastered’s GetQuestVariable and follows each ID to an array
 owned by the bridge. Slots return to zero before the arrays are released.
 
 **Scope.** The base test runs the pair at DataLoaded. The optional chain
-uses 13 native locals, four complete functions and portions of two setup
-scripts. The driver provides inputs and sequences the top-level calls.
+uses 13 native locals. The generator test uses 63. It covers the data
+needed for a single tunnel with rooms and splits disabled. Rendering,
+world object placement and activating gates in gameplay are outside the test.
 The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
@@ -76,8 +83,9 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-Use the [chain procedure](PHASE4.md#reproduce) for the new scripts. The
-instructions below run the base pair. The [save procedure](PHASE3.md)
+Use the [generator procedure](PHASE5.md#reproduce) for the full set of
+checks or the [chain procedure](PHASE4.md#reproduce) for Phase 4 alone.
+The instructions below run the base pair. The [save procedure](PHASE3.md)
 is a separate test.
 
 For the Linux setup, follow [the Proton procedure](PROTON.md) instead of
@@ -159,6 +167,11 @@ python3 tools/compare_live.py "$classic" "$probe" \
   commands, movement, nested branches and event writes. The [test driver](src/chain.cpp)
   checks initialization, slot restoration and re-entry. A separate
   [graph model](tools/verify_chain.py) predicts the results.
+* [Generator extraction](tools/generator_fixture.py) verifies the tile
+  setup, event assignments, quest fields and reference links. The
+  [generator driver](src/generator.cpp) supplies the initial digger and
+  draw inputs. The [independent verifier](tools/verify_generator.py)
+  predicts the route and compares each populated map coordinate.
 * [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
   attached script, variable definitions and associated live records. Each
   getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
@@ -178,8 +191,9 @@ python3 tools/compare_live.py "$classic" "$probe" \
 
 **Limits.** These packed numeric grids are square, up to 30 by 30. Each
 registry lasts for one transaction or test suite. Only numeric grid data
-and shared roots persist. There is no reference counting, support for
-arbitrary maps or resizing. Direction
+and shared roots persist in the Phase 3 test. The generator handles
+integer-keyed maps, key membership and bounded numeric array resizing.
+General map operations and reference counting are unavailable. Direction
 zero selects the inner function directly. The caller accepts 1, 2, 4 and 8.
 The base decoder supports the pair's single-level branches and integer
 expressions. The chain adds bounded nested branches and fixed reference

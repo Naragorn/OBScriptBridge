@@ -1,7 +1,8 @@
 # Remastered quest access
 
-The adapter borrows two numeric slots in the base quest or 13 in the
-[Phase 4 quest](PHASE4.md). The game owns their storage. The bridge owns
+The adapter borrows two numeric slots in the base quest, 13 in the
+[Phase 4 quest](PHASE4.md) or 63 in the [Phase 5 quest](PHASE5.md).
+The game owns their storage. The bridge owns
 the arrays and temporarily places numeric handles in those slots. The test
 ESP does not run the original MOO quest script. The bridge reads the original
 function bodies separately.
@@ -36,10 +37,13 @@ No code from the game or either project is embedded here.
 
 **Derived** from quest initialization and the list copy above, sparse slot
 IDs do not require allocating thousands of dummy entries. The adapter
-requires exactly two definitions for the base host or 13 for the chain,
+requires exactly two definitions for the base host, 13 for the chain or 63 for the generator,
 with a separate live entry per definition. It checks
 both lists by ID, including name and numeric type on the definitions, and
 rechecks that the same live records are still linked before every access.
+The generator layout has 15 array handles and 48 scalar slots. Its highest
+ID is 1828. Signed terrain heights live inside the bridge arrays. Their
+native handle fields keep the same unsigned range as the base host.
 
 **Read** at `0x14662FF20–0x14662FF29`, the script loader delegates EDID
 handling to vtable slot 0x36. For Script the vtable at `0x148620FF0`
