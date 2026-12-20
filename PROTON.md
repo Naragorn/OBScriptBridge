@@ -142,7 +142,7 @@ Inspect it again after exit and keep all the logs before another launch.
 ## Close only the private game
 
 After verification, request a normal window close on the private X11 display.
-The checks below require one matching window and a process in the test mirror.
+The checks below require one focused window and a process in the test mirror.
 If these checks fail, inspect the private session before intervening. The
 900-second limit is a fallback and a timeout is an abnormal exit.
 
@@ -156,9 +156,17 @@ bwrap --ro-bind / / --dev-bind /dev /dev --proc /proc \
     win=$(xdotool search --onlyvisible --name "^The Elder Scrolls IV: Oblivion Remastered *$")
     [[ $win =~ ^[0-9]+$ ]]
     pid=$(xdotool getwindowpid "$win")
-    [[ $(readlink "/proc/$pid/cwd") == "$1" ]]
-    xdotool windowquit "$win"
+    bin=$1
+    grep -zFxq "Z:${bin//\//\\}\\OblivionRemastered-Win64-Shipping.exe" "/proc/$pid/cmdline"
+    test "$(xdotool getwindowfocus)" = "$win"
+    xdotool key --window "$win" alt+F4
   ' _ "$bin"
 wait "$session"
-cat "$logs/obse64.txt"
+cat "$logs/obse64_loader.txt" "$logs/obse64.txt"
+grep -F 'sending message type 2 to plugin 1' "$logs/obse64.txt"
 ```
+
+In the final test the game was at the initial brightness screen. Sending
+`WM_DELETE_WINDOW` alone left it open. The scoped Alt+F4 above closed it and
+the launcher exited with status 0. Only after exit did OBSE64's own log show
+the type 2 message sent to plugin 1, the bridge's registered handle.

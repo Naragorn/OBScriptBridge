@@ -46,14 +46,34 @@ run supplies no evidence of a clean shutdown.
 | Bridge before the invalid-direction check | `31598c83c8628998d2d0d4bc949713456ae6e9ff02fc32fba7ef512c4cfd1ca8` |
 | Complete result including launch header | `f2c7556bc57736b1171771e4c7ae3b1acceecee2d992bcddd42e27fce12bd038` |
 
+**Measured, run 5.** The final DLL was built from the bridge sources at
+`35b286e`. A separate build from a clean Git archive at `f5bf49c` matched
+every byte except the PE timestamp. The new launch used a fresh identifier.
+Proton logged all three modules in `01e4` (484). The bridge recorded
+registration on thread 488, followed by DataLoaded and suite completion on
+thread 1388. Runtime and event were `12000690` and 2. All rows and the PASS
+trailer were byte-identical to run 4. The independent verifier and direct
+comparison against classic both passed on this new output. The private
+session closed with status 0. After shutdown the OBSE64 log independently
+confirmed dispatch of message 2 to plugin 1, the bridge's registered handle.
+
+| Run 5 artifact | SHA-256 |
+|---|---|
+| OBScriptBridge.dll | `bfdc4bed2561bae2731dd5bb9d8c5fb2e2ee8f16a841384a63baab0be06fd4f3` |
+| Local OBSE64 loader | `8e7254b4b7be5cdb6e3dfc3995cbf28a784297fd7144c439a8ef5bed9c98c170` |
+| Local OBSE64 core | `b687adece45c8bbee20d30df3ab81acd1dddcf5b6a8b017cfaa22c8635c550f0` |
+| Complete result including launch header | `97febfac92c3268e2800cdda3953d663792b52bc8b2d6551e1890c18c9e7bbc6` |
+
 ## Classic comparison
 
 **Measured, run `20261220-144207-slot1`.** An isolated classic 1.2.0416
 process loaded xOBSE 22.13 and the original MOO plugin (load index 36).
 After PostLoadGame, the comparison plugin checked both in-memory script
 bodies against the extracted bytes, followed both references and found
-the matching quest slots. The xOBSE function interface reported three
-and two arguments respectively.
+the matching quest slots. The [published probe](classic/README.md)
+generates its lookup guard from the local executable. Rebuilding the probe
+this way matched the measured x86 DLL except for its PE timestamp. The xOBSE
+function interface reported three and two arguments respectively.
 
 The probe created two xOBSE arrays for each grid size, read back the cell
 values and temporarily bound the arrays in the quest. It called the two
@@ -63,8 +83,8 @@ xOBSE companion file were unchanged before and after the session.
 
 **Measured.** The two games used identical pair and case files. The
 [comparator](tools/compare_classic.py) matched **4,935 of 4,935 top-level
-returns** from classic process 444 to Remastered run 4, in order. Classic
-result log SHA-256 was
+returns** from classic process 444 to Remastered runs 4 and 5, in order.
+The classic result log SHA-256 was
 `2cf5df10135bb0669d61af1ad76a54ee010938093aa3c4427a366d5386ea397b`.
 
 **Unverified.** The classic probe did not observe nested calls or check
