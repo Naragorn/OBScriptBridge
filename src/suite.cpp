@@ -1,5 +1,6 @@
 #include "suite.hpp"
 #include "chain.hpp"
+#include "effect_probe.hpp"
 #include "fixture.hpp"
 #include "generator.hpp"
 #include "inventory_probe.hpp"
@@ -104,6 +105,7 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     auto input = root / "model.bin", proof = root / "model.txt";
     auto items = root / "inventory.bin", results = root / "inventory.txt";
     const bool inventory = fs::exists(items);
+    require(!fs::exists(root / "effects.txt"), "previous effect trace");
     require(!fs::exists(results), "previous inventory trace");
     require(!inventory || fs::exists(input), "missing model probe");
     require(!fs::exists(proof), "previous model trace");
@@ -152,6 +154,12 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
             << (count ? " native\n" : " host\n");
         probe::inventory::exercise(raw, opener, {slots.id(), lookup, count}, out);
         out.close();
+#ifndef _WIN32
+        out.open(root / "effects.txt", std::ios::binary);
+        out << "EFFECT16 " << id << " 0 " << slots.id() << " host\n";
+        probe::effects::host(opener, slots.id(), out);
+        out.close();
+#endif
     }
 }
 void checkChain(const fs::path &root, const std::string &id, Word pid, const Pair &pair,

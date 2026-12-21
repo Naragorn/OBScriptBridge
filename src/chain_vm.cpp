@@ -1,5 +1,6 @@
 #include "chain.hpp"
 #include "chain_numbers.hpp"
+#include "effect_command.hpp"
 #include "frame.hpp"
 #include "object_command.hpp"
 #ifdef OBSB_AUDIT
@@ -582,8 +583,10 @@ struct Machine {
             auto start = body;
             auto [receiver, op, line] = statement(body);
             // Stop before an unsupported effect. It must not be counted as dispatched.
-            if (receiver ||
-                (typed && op >= 0x1000 && op != 0x1883 && op != 0x1884 && op != 0x1765)) {
+            bool effect = typed && typed->env.canApplyEffects() &&
+                          (op == udf::removeItem || op == udf::messageEx);
+            if (!effect && (receiver || (typed && op >= 0x1000 && op != 0x1883 && op != 0x1884 &&
+                                         op != 0x1765))) {
                 auto pos = static_cast<Word>(f.script.code.size() - start.tail.size());
                 auto owner = receiver ? typed->reference(receiver).id() : 0;
                 throw udf::PendingCommand(f.script.id, pos, op, owner);
@@ -597,6 +600,10 @@ struct Machine {
             } else if (session().runtime) {
                 require(session().runtime->remaining != 0, "generator statement budget exhausted");
                 --session().runtime->remaining;
+            }
+            if (effect) {
+                udf::effectCommand(*typed, receiver, op, line);
+                continue;
             }
             if (op == 0x16 || op == 0x17 || op == 0x18) {
                 if (op == 0x16) {

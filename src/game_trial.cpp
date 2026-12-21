@@ -3,6 +3,7 @@
 #include "gate_native.hpp"
 #include "gate_place.hpp"
 #include "gate_state.hpp"
+#include "player_effects.hpp"
 #include "player_inventory.hpp"
 #include "position.hpp"
 #include "storage.hpp"
@@ -173,6 +174,28 @@ void inspectWorld(std::uintptr_t base, native::Lookup lookup) {
     out.close();
 }
 
+void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &step,
+                const std::string &command) {
+    require(driver.index > 2 && driver.material == 44 && !driver.opener.empty(),
+            "missing player key trial");
+    auto *player = lookup(0x14);
+    native::checkForm(player, 0x14, 0x32);
+    auto *cell = lookup(0x302f4);
+    native::checkForm(cell, 0x302f4, 0x30);
+    require(native::pointer(player, 0x80) == cell, "player outside test cell");
+    auto iron = (driver.quest & 0xff000000) | 0xf42;
+    native::checkForm(lookup(iron), iron, 0x27);
+    if (command == "keys") {
+        record(step + " keys " +
+               probe::player::snapshot(driver.opener, driver.quest, gate::Reader::fromGame(base)));
+        return;
+    }
+    // Only a pinned player overlay and a separate launch-specific opt-in
+    // may perform effects. The timer stops on any error, with no retry.
+    require(line(driver.root / "effects16.txt") == driver.nonce, "missing effect authorization");
+    record(probe::effects::live(driver.opener, driver.quest, driver.index, command, base));
+}
+
 void process() {
     require(GetCurrentThreadId() == driver.thread, "wrong game thread");
     if (!driver.ready) {
@@ -204,18 +227,8 @@ void process() {
         ++driver.index;
         return;
     }
-    if (command == "keys") {
-        require(driver.index > 2 && driver.material == 44 && !driver.opener.empty(),
-                "missing player key trial");
-        auto *player = lookup(0x14);
-        native::checkForm(player, 0x14, 0x32);
-        auto *cell = lookup(0x302f4);
-        native::checkForm(cell, 0x302f4, 0x30);
-        require(native::pointer(player, 0x80) == cell, "player outside test cell");
-        auto iron = (driver.quest & 0xff000000) | 0xf42;
-        native::checkForm(lookup(iron), iron, 0x27);
-        record(step + " keys " +
-               probe::player::snapshot(driver.opener, driver.quest, gate::Reader::fromGame(base)));
+    if (command == "keys" || command.starts_with("effect ")) {
+        playerStep(base, lookup, step, command);
         ++driver.index;
         return;
     }

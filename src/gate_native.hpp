@@ -21,6 +21,7 @@ class Reader {
         require(form(id, type) == object, "unregistered gate form");
     }
 
+  public:
     static void *scriptLocals(void *ref) {
         // 0x1468CB16E-1C0 routes ExtraReferencePointer (0x22) to an inventory
         // owner. Our placed ACTIs take 0x146580140 -> 0x146618230 instead.
@@ -37,6 +38,7 @@ class Reader {
         throw Error("missing activator extra script");
     }
 
+  private:
     double local(void *ref, Word slot) const {
         auto *locals = scriptLocals(ref);
         auto *script = native::pointer(locals, 0);

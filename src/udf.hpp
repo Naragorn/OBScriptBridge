@@ -96,6 +96,17 @@ struct InventorySource {
     ~InventorySource() = default;
 };
 
+// Explicit capability for this invocation. Read-only callers retain the
+// pending-command boundary. Implementations must reject unknown bindings.
+struct EffectSink {
+    virtual std::string_view formName(Word item) const = 0;
+    virtual void message(std::string_view text) = 0;
+    virtual void remove(Word container, Word item, Word quantity) = 0;
+
+  protected:
+    ~EffectSink() = default;
+};
+
 // Carries only value identities. A caller can distinguish reaching the next
 // unsupported statement from a completed function or a decoding error.
 struct PendingCommand final : Error {
@@ -112,12 +123,13 @@ class Environment {
     std::map<Word, Script> functions;
     const ObjectSource *objects;
     const InventorySource *inventory;
+    EffectSink *effects;
 
   public:
     explicit Environment(std::span<const Mapping> forms, std::span<const Script> scripts = {},
                          const ObjectSource *source = nullptr,
-                         const InventorySource *items = nullptr)
-        : objects(source), inventory(items) {
+                         const InventorySource *items = nullptr, EffectSink *commands = nullptr)
+        : objects(source), inventory(items), effects(commands) {
         require(epoch != 0, "invalid reference generation");
         std::set<Word> unique;
         for (auto [source, id] : forms)
@@ -128,6 +140,11 @@ class Environment {
     }
     Environment(const Environment &) = delete;
     Environment &operator=(const Environment &) = delete;
+    bool canApplyEffects() const { return effects != nullptr; }
+    EffectSink &sink() const {
+        require(effects, "unbound effect");
+        return *effects;
+    }
     Form resolve(Word source) const {
         if (!source)
             return {};

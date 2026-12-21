@@ -21,6 +21,7 @@ import pilot_fixture as pilot
 import ref_fixture
 import refute
 import rooms_fixture as rooms
+import verify_effects
 import verify_rooms
 
 ID_DIGEST = "249bb3f86968a67e70293763184b924c0dd68fcd76f0a6926c27e5f912608b98"
@@ -68,12 +69,16 @@ def check_coverage(scripts, visits):
         hits[offset] = model_fixture.SELECTION.count(key) + 10
     if selector.entries != cases or dict(selector.counts) != hits:
         raise ValueError("Unexpected key selector dispatch counts")
-    # Five containers x four keys x two sweeps. Only the 32 misses reach
-    # SetFunctionValue and End. The other eight stop before offset 198.
+    # Forty read-only checks stop on the eight matches before RemoveItem.
+    # The six player cases reach four messages and two removals. Each
+    # removal dispatches once at its prefix, then stops before PlayGroup.
     opener = visits[audit.OPEN]
-    expected = {26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32}
-    if opener.entries != inventory_fixture.CASES or dict(opener.counts) != expected:
-        raise ValueError("Unexpected inventory dispatch counts")
+    expected = Counter({26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32})
+    expected.update(dict.fromkeys((53, 72, 135, 184, 188, 341, 345, 358), 4))
+    expected.update({26: 6, 91: 1, 141: 3, 192: 6, 198: 2, 216: 2})
+    cases = inventory_fixture.CASES + verify_effects.CASES
+    if opener.entries != cases or dict(opener.counts) != dict(expected):
+        raise ValueError("Unexpected inventory or effect dispatch counts")
 
 
 def check_bindings(scripts, lines):
@@ -117,8 +122,47 @@ def game_inventory(game, nonce, required=False):
     return True
 
 
+def game_effects(root, nonce, *, required=False, game=None, game_nonce=None):
+    if root is None and nonce is None and not required:
+        return False
+    if not root or not nonce:
+        raise ValueError("Provide both --effects and --effects-nonce")
+    if game and (game.resolve() == root.resolve() or game_nonce == nonce):
+        raise ValueError("Use a separate effects directory and nonce")
+    if verify_effects.verify(root, nonce) != verify_effects.CASES:
+        raise ValueError("Incomplete Remastered effects evidence")
+    return True
+
+
+def opener_results(stats, effects):
+    # Only player misses enter the message branch. Read-only misses return
+    # through the same End. check_coverage validates all counts first.
+    hits = stats.counts
+    messages = hits[91] + hits[141]
+    removed = hits[198]
+    return {
+        "host_inventory_completed": hits[358] - messages,
+        "host_inventory_stopped_before_remove": stats.entries - hits[358] - removed,
+        "host_effect_cases": messages + removed,
+        "host_effect_messages": messages,
+        "host_effect_removals": removed,
+        "host_effect_returned": messages,
+        "host_effect_stopped_before_play_group": hits[216],
+        "remastered_effect_cases": verify_effects.CASES if effects else 0,
+    }
+
+
 def rows(
-    scripts, visits, counts, classic, bound, refs=False, model=False, *, inventory=False
+    scripts,
+    visits,
+    counts,
+    classic,
+    bound,
+    refs=False,
+    model=False,
+    *,
+    inventory=False,
+    effects=False,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -162,9 +206,7 @@ def rows(
             ),
         }
         if form == audit.OPEN:
-            completed = stats.counts[358]
-            row["host_inventory_completed"] = completed
-            row["host_inventory_stopped_before_remove"] = stats.entries - completed
+            row.update(opener_results(stats, effects))
         yield row
 
 
@@ -195,8 +237,8 @@ def exercise(data, scripts, host, work):
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    if inventory_fixture.verify(work, nonce, host=True) != inventory_fixture.CASES:
-        raise ValueError("Incomplete host inventory evidence")
+    if verify_effects.verify_host(work, nonce) != verify_effects.CASES:
+        raise ValueError("Incomplete host effects evidence")
     return trace.stdout.splitlines()
 
 
@@ -218,6 +260,13 @@ def validate_game(work, game, nonce, classic, classic_pid):
 
 
 def run(args):
+    effects = game_effects(
+        args.effects,
+        args.effects_nonce,
+        required=args.require_effects,
+        game=args.game,
+        game_nonce=args.nonce,
+    )
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
         raise ValueError("Expected the pinned MOO 5.0.7 ESP")
@@ -252,6 +301,7 @@ def run(args):
             refs,
             model,
             inventory=inventory,
+            effects=effects,
         )
     )
     if len(report) != audit.TOTAL:
@@ -269,12 +319,16 @@ def run(args):
             r["host_bound"] for r in report if r["ref_parameter_slots"]
         ),
         "game_nonce": args.nonce,
+        "effects_nonce": args.effects_nonce,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
         "remastered_model_cases": sum(r["remastered_model_cases"] for r in report),
         "remastered_inventory_cases": sum(
             r["remastered_inventory_cases"] for r in report
+        ),
+        "remastered_effect_cases": sum(
+            r.get("remastered_effect_cases", 0) for r in report
         ),
         "first_static_gaps": dict(
             Counter(
@@ -315,6 +369,22 @@ def main():
         "--require-inventory",
         action="store_true",
         help="Require Phase 15 game evidence including model and Ref probes",
+    )
+    parser.add_argument(
+        "--effects",
+        type=Path,
+        metavar="DIR",
+        help="Separate Phase 16 game capture, with or without --game",
+    )
+    parser.add_argument(
+        "--effects-nonce",
+        metavar="NONCE",
+        help="Nonce for --effects, distinct from --nonce",
+    )
+    parser.add_argument(
+        "--require-effects",
+        action="store_true",
+        help="Require all six player cases via --effects DIR --effects-nonce NONCE",
     )
     args = parser.parse_args()
     if args.require_refs and not args.game:

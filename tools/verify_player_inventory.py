@@ -72,7 +72,7 @@ def check(text, nonce, pid, tid, quest):
     return 2 * len(PAIRS)
 
 
-def verify(root, nonce):
+def session(root, nonce):
     # This includes the expanded pair run, native quest, nonce and loader checks.
     verify_rooms.verify(root, nonce)
     inventory_fixture.check_digest((root / "player.bin").read_bytes())
@@ -98,9 +98,11 @@ def verify(root, nonce):
     verify_gate_objects.check(
         (root / "gate.txt").read_bytes().decode("ascii"), nonce, pid, tid, quest, SEED
     )
-    return check(
-        (root / "state.log").read_bytes().decode("ascii"), nonce, pid, tid, quest
-    )
+    return (root / "state.log").read_bytes().decode("ascii"), nonce, pid, tid, quest
+
+
+def verify(root, nonce):
+    return check(*session(root, nonce))
 
 
 def main():

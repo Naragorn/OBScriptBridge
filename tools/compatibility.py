@@ -60,7 +60,7 @@ REF_PROBES = {
     0x015EF510: 3,
     0x015FBB93: 3,
 }
-# Whole bodies entered, including Open's deliberate stop before RemoveItem.
+# Whole bodies entered, including Open's deliberate stops before effects.
 FULL = BOUND_TARGETS | REF_PROBES.keys() | {GET_KEY, OPEN}
 
 
@@ -182,7 +182,37 @@ def leading_command(script, offset, op, line, refs):
         script.ref_commands[offset] = slot, command
 
 
-def scan(script, refs):
+def message_shape(line, refs):
+    if len(line) < 7:
+        return False
+    count, size = struct.unpack_from("<HH", line)
+    if count != 2 or not 1 <= size <= 255 or len(line) != size + 7:
+        return False
+    text = line[4:-3]
+    token, slot = struct.unpack_from("<cH", line, len(line) - 3)
+    return (
+        token == b"f"
+        and (b"SCRV", slot) in refs
+        and not text.startswith(b"$")
+        and text.count(b"%") == 1
+        and b"%n" in text.lower()
+        and all(32 <= c <= 126 and c not in b"{}|" for c in text)
+    )
+
+
+def removal_shape(command, receiver, refs):
+    if len(command) != 14 or refs[receiver - 1][0] != b"SCRV":
+        return False
+    opcode, size, count, ref, index, number, amount = struct.unpack("<HHHcHci", command)
+    return (
+        (opcode, size, count, ref, number) == (0x1052, 10, 2, b"r", b"n")
+        and 1 <= index <= len(refs)
+        and refs[index - 1][0] == b"SCRV"
+        and amount > 0
+    )
+
+
+def scan(script, refs, *, effects=False):
     code = script.code
     if not code.startswith(line_header := b"\x1d\0\0\0"):
         raise ValueError("missing script header")
@@ -204,6 +234,11 @@ def scan(script, refs):
                 raise ValueError("invalid reference prefix")
             if struct.unpack_from("<H", code, cursor)[0] in (0x10, 0x11, 0x1C, 0x1D):
                 raise ValueError("missing reference command")
+            if effects and removal_shape(code[cursor : cursor + 14], size, refs):
+                # The trace counts the prefix and command as one dispatch.
+                script.ops[cursor] = 0x1052
+                cursor += 14
+                continue
             reason(script, offset, "reference-prefix")
             continue
         if cursor + size > len(code):
@@ -222,6 +257,8 @@ def scan(script, refs):
             leading_command(script, offset, op, line, refs)
         elif op == 0x1883:
             call(script, offset, line, refs)
+        elif effects and op == 0x160E and message_shape(line, refs):
+            continue
         elif op not in STATEMENTS:
             reason(script, offset, f"opcode-{op:04X}")
     if end is not None:
@@ -258,7 +295,13 @@ def collect(records, expected=TOTAL):
         if form in items:
             raise ValueError(f"duplicate FormID {form:08X}")
         try:
-            items[form] = parse(body)
+            script = parse(body)
+            # Only OPEN has a verified effects binding. Re-evaluate that one
+            # body's diagnostic without assuming effects in ordinary callers.
+            if form == OPEN and script.blocker.startswith("opcode-160E@"):
+                script.blocker = ""
+                scan(script, script.references, effects=True)
+            items[form] = script
         except (ValueError, struct.error) as error:
             items[form] = Script(error=str(error))
     if len(items) != expected:

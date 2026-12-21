@@ -31,6 +31,55 @@ def record(code, references=(), declarations=(), slots=0):
 
 
 class CompatibilityTest(unittest.TestCase):
+    def test_only_the_opener_can_advance_past_valid_effects(self):
+        refs = [(b"SCRV", struct.pack("<I", n)) for n in (2, 4)]
+        refs.append((b"SCRO", struct.pack("<I", 20)))
+        args = b"\x02\0\x04\x04\0\x04"
+        message = b"\x02\0\x04\0a %nf\x04\0"
+        removal = b"\x02\0r\x02\0n\x01\0\0\0"
+
+        def gap(form=audit.OPEN, text=message, owner=1, item=removal):
+            code = function(
+                line(0x160E, text),
+                struct.pack("<HH", 0x1C, owner),
+                line(0x1052, item),
+                line(0x1013),
+                args=args,
+            )
+            body = record(code, refs, [(2, 0), (4, 0)], 4)
+            script = audit.collect([("SCPT", form, body)], expected=1)[form]
+            self.assertFalse(script.error)
+            return script.blocker
+
+        self.assertEqual(gap(), "opcode-1013@56")
+        self.assertEqual(gap(form=99), "opcode-160E@23")
+        for bad in [
+            message[:-1],
+            message + b"\0",
+            b"\x01" + message[1:],
+            message.replace(b"a %n", b"a %x"),
+            message.replace(b"a %n", b"%n%n"),
+            message.replace(b"a %n", b"$ %n"),
+            message.replace(b"a %n", b"| %n"),
+            message.replace(b"f", b"r"),
+            message[:-2] + b"\x01\0",
+        ]:
+            with self.subTest(message=bad):
+                self.assertEqual(gap(text=bad), "opcode-160E@23")
+        for bad in [
+            removal[:-1],
+            removal + b"\0",
+            b"\x01" + removal[1:],
+            removal.replace(b"r", b"f"),
+            removal.replace(b"n", b"s"),
+            removal[:3] + b"\x03" + removal[4:],
+            removal[:-4] + bytes(4),
+            removal[:-4] + b"\xff" * 4,
+        ]:
+            with self.subTest(removal=bad):
+                self.assertEqual(gap(item=bad), "reference-prefix@38")
+        self.assertEqual(gap(owner=3), "reference-prefix@38")
+
     def test_reference_prefix_is_not_a_length(self):
         ref = struct.pack("<HH", 28, 1)
         code = function(ref + line(0x1021))
