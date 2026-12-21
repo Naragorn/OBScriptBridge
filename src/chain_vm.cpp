@@ -1,6 +1,9 @@
 #include "chain.hpp"
 #include "chain_numbers.hpp"
 #include "frame.hpp"
+#ifdef OBSB_AUDIT
+#include "dispatch.hpp"
+#endif
 #include "generator.hpp"
 #include "rooms.hpp"
 #include <algorithm>
@@ -433,6 +436,9 @@ struct Machine {
             body.take(end - offset);
     }
     void execute(Reader body, std::span<const double> args) {
+#ifdef OBSB_AUDIT
+        audit::FrameTrace observed(f.script);
+#endif
         if (s.runtime)
             s.runtime->enter(f.script.id);
         const bool block = f.script.id == initializer || f.script.id == eventIds ||
@@ -448,6 +454,9 @@ struct Machine {
         unsigned depth = 0;
         Loops loops;
         while (body.more()) {
+#ifdef OBSB_AUDIT
+            observed.visit(body);
+#endif
             if (s.runtime) {
                 require(s.runtime->remaining != 0, "generator statement budget exhausted");
                 --s.runtime->remaining;

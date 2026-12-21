@@ -1,5 +1,8 @@
 #include "arrays.hpp"
 #include "frame.hpp"
+#ifdef OBSB_AUDIT
+#include "dispatch.hpp"
+#endif
 
 namespace bridge {
 namespace {
@@ -163,11 +166,17 @@ struct Machine {
     }
     int execute(const Function &script, std::span<const int> args) {
         Frame f{script};
+#ifdef OBSB_AUDIT
+        audit::FrameTrace observed(script);
+#endif
         Reader body{script.code};
         f.bind(body, args);
         bool inBranch = false, taken = false, seenElse = false, returned = false;
         int result = 0;
         while (body.more()) {
+#ifdef OBSB_AUDIT
+            observed.visit(body);
+#endif
             Word op = body.u16();
             Reader line{body.take(body.u16())};
             if (op == 0x11) {

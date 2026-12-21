@@ -162,4 +162,5 @@ for name in corrupt incomplete stale previous; do
         test ! -f "$root/rooms.txt"
     fi
 done
+./audit-moo.sh --esp "$esp" --out "$work/audit"
 echo 'Host checks passed'

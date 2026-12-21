@@ -1,0 +1,241 @@
+"""Audit outer SCDA statements and join them to observed host VM dispatches.
+
+Only the original, pinned MOO record set is accepted. A structurally readable
+body is not evidence that its expressions, nested commands or effects work.
+"""
+
+import hashlib
+import struct
+from collections import Counter
+from dataclasses import dataclass, field
+
+import chain_fixture as chain
+import generator_fixture as generator
+import pilot_fixture as pilot
+import rooms_fixture as rooms
+
+TOTAL = 1899
+# The two VMs dispatch these outer statements. Their operands, variable
+# bindings and nested commands have considerably narrower support.
+STATEMENTS = {
+    0x11,
+    0x15,
+    0x16,
+    0x17,
+    0x18,
+    0x19,
+    0x1E,
+    0x1765,
+    0x176B,
+    0x176C,
+    0x1883,
+    0x1884,
+    0x18A2,
+}
+FRAGMENTS = {
+    chain.INIT: (
+        (chain.GUARD, chain.AFTER),
+        (7088, 7118),
+        (7400, 7421),
+        (7328, 7358),
+        (7568, 7589),
+    ),
+    chain.EVENTS: ((188, 233), (17, 308)),
+    generator.TILES: ((2928, 6428),),
+}
+FULL = (
+    {pilot.SIDES, pilot.TILE, chain.ALCOVE, chain.TUNNEL}
+    | set(generator.SCRIPTS)
+    | set(rooms.SCRIPTS)
+) - FRAGMENTS.keys()
+
+
+@dataclass
+class Script:
+    name: str = ""
+    code: bytes = b""
+    ops: dict[int, int] = field(default_factory=dict)
+    calls: set[int] = field(default_factory=set)
+    blocker: str = ""
+    error: str = ""
+
+
+def reason(script, offset, text):
+    if not script.blocker:
+        script.blocker = f"{text}@{offset}"
+
+
+def begin(script, offset, line):
+    if len(line) < 6:
+        raise ValueError("short block")
+    kind, length = struct.unpack_from("<HI", line)
+    if kind != 7:
+        reason(script, offset, f"event-{kind}")
+    else:
+        if len(line) < 9 or line[6] != 1:
+            raise ValueError("invalid function header")
+        count = line[7]
+        end = 8 + count * 3
+        if end >= len(line) or len(line) != end + 1 + line[end] * 2:
+            raise ValueError("invalid function arguments")
+        if count > 7:
+            reason(script, offset, "argument-limit")
+        for tag in line[10:end:3]:
+            if tag not in (0, 1):
+                reason(script, offset, f"parameter-type-{tag}")
+        if line[end]:
+            reason(script, offset, "function-local-cleanup")
+    return offset + 4 + len(line) + length
+
+
+def call(script, offset, line, refs):
+    if len(line) < 7 or line[:4] != b"\x01\x05\x00R":
+        raise ValueError("invalid statement call")
+    index = int.from_bytes(line[4:6], "little")
+    if not 1 <= index <= len(refs):
+        raise ValueError("bad call reference")
+    kind, target = refs[index - 1]
+    if kind == b"SCRO":
+        script.calls.add(target)
+        if target not in FULL:
+            reason(script, offset, f"unbound-call-{target:08X}")
+    else:
+        reason(script, offset, "dynamic-call")
+    if line[6] > 7:
+        reason(script, offset, "argument-limit")
+
+
+def scan(script, refs):
+    code = script.code
+    if not code.startswith(line_header := b"\x1d\0\0\0"):
+        raise ValueError("missing script header")
+    script.ops[0] = 0x1D
+    cursor = len(line_header)
+    end = None
+    while cursor < len(code):
+        offset = cursor
+        if cursor + 4 > len(code):
+            raise ValueError("truncated statement header")
+        op, size = struct.unpack_from("<HH", code, cursor)
+        script.ops[offset] = op
+        cursor += 4
+        if end is None and op != 0x10:
+            raise ValueError("expected block")
+        if op == 0x1C:
+            # The second word is a reference index, not a byte count.
+            if not 1 <= size <= len(refs) or cursor + 4 > len(code):
+                raise ValueError("invalid reference prefix")
+            if struct.unpack_from("<H", code, cursor)[0] in (0x10, 0x11, 0x1C, 0x1D):
+                raise ValueError("missing reference command")
+            reason(script, offset, "reference-prefix")
+            continue
+        if cursor + size > len(code):
+            raise ValueError("truncated statement")
+        line = code[cursor : cursor + size]
+        cursor += size
+        if op == 0x10:
+            if end is not None:
+                raise ValueError("nested block")
+            end = begin(script, offset, line)
+        elif op == 0x11:
+            if size or cursor != end:
+                raise ValueError("wrong block boundary")
+            end = None
+        elif op == 0x1883:
+            call(script, offset, line, refs)
+        elif op not in STATEMENTS:
+            reason(script, offset, f"opcode-{op:04X}")
+    if end is not None:
+        raise ValueError("unterminated block")
+    if not script.blocker:
+        script.blocker = (
+            "missing-invocation-context" if len(script.ops) > 1 else "no-block"
+        )
+
+
+def parse(body):
+    parts = list(pilot.fields(body))
+    code = pilot.single(parts, b"SCDA")
+    name = pilot.single(parts, b"EDID").rstrip(b"\0").decode("ascii")
+    _, count, size, _, _ = struct.unpack("<5I", pilot.single(parts, b"SCHR"))
+    refs = [(k, struct.unpack("<I", v)[0]) for k, v in parts if k in (b"SCRO", b"SCRV")]
+    if len(refs) != count or len(code) != size:
+        raise ValueError("script metadata mismatch")
+    script = Script(name, code)
+    scan(script, refs)
+    return script
+
+
+def collect(records, expected=TOTAL):
+    items = {}
+    for kind, form, body in records:
+        if kind != "SCPT":
+            continue
+        if form in items:
+            raise ValueError(f"duplicate FormID {form:08X}")
+        try:
+            items[form] = parse(body)
+        except (ValueError, struct.error) as error:
+            items[form] = Script(error=str(error))
+    if len(items) != expected:
+        raise ValueError(f"expected {expected} scripts, got {len(items)}")
+    return dict(sorted(items.items()))
+
+
+@dataclass
+class Visits:
+    entries: int = 0
+    counts: Counter = field(default_factory=Counter)
+
+
+def body_ranges(form, script):
+    if form in FULL:
+        return [(0, len(script.code))]
+    return FRAGMENTS.get(form, ())
+
+
+def hits(lines, scripts):
+    """Match the exact interpreted slice to the offsets of the full record."""
+    seen, visited = set(), {}
+    for line in lines:
+        raw, digest, entries, *pairs = line.split()
+        form = int(raw)
+        if form not in scripts or (form, digest) in seen or int(entries) <= 0:
+            raise ValueError("unknown or duplicate trace")
+        seen.add((form, digest))
+        script = scripts[form]
+        (span,) = [
+            (start, end)
+            for start, end in body_ranges(form, script)
+            if hashlib.sha256(script.code[start:end]).hexdigest() == digest
+        ]
+        start, end = span
+        counts = {}
+        for pair in pairs:
+            local, count = map(int, pair.split(":"))
+            pos = start + local
+            if (
+                not start <= pos < end
+                or pos in counts
+                or pos not in script.ops
+                or script.ops[pos] in (0x1D, 0x10)
+                or count <= 0
+            ):
+                raise ValueError("invalid statement hit")
+            counts[pos] = count
+        first = next(
+            (
+                p
+                for p, op in script.ops.items()
+                if start <= p < end and op not in (0x1D, 0x10)
+            ),
+            None,
+        )
+        if first is None or counts.get(first, 0) < int(entries):
+            raise ValueError("missing frame entry")
+        stats = visited.setdefault(form, Visits())
+        stats.entries += int(entries)
+        stats.counts.update(counts)
+    if len(seen) != sum(len(body_ranges(form, scripts[form])) for form in visited):
+        raise ValueError("missing body fragment")
+    return visited

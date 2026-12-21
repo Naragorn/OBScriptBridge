@@ -31,3 +31,6 @@ rooms.txt
 world.txt
 gate.txt
 actor.txt
+
+# Local script audit reports
+compatibility.json
