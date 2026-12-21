@@ -12,17 +12,19 @@ def line(op, payload=b""):
     return struct.pack("<HH", op, len(payload)) + payload
 
 
-def function(*lines, kind=7, args=b"", end=0x11):
+def function(*lines, kind=7, args=b"", end=0x11, cleanup=b""):
     body = b"".join(lines) + line(end)
-    block = struct.pack("<HIBB", kind, len(body), 1, len(args) // 3) + args + b"\0"
+    block = struct.pack("<HIBB", kind, len(body), 1, len(args) // 3) + args
+    block += bytes([len(cleanup) // 2]) + cleanup
     return line(29) + line(16, block) + body
 
 
-def record(code, references=()):
+def record(code, references=(), declarations=(), slots=0):
     fields = [
         (b"EDID", b"fixture\0"),
-        (b"SCHR", struct.pack("<5I", 0, len(references), len(code), 0, 0)),
+        (b"SCHR", struct.pack("<5I", 0, len(references), len(code), slots, 0)),
         (b"SCDA", code),
+        *((b"SLSD", struct.pack("<I12xB7x", *row)) for row in declarations),
         *references,
     ]
     return b"".join(pilot.FIELD.pack(tag, len(body)) + body for tag, body in fields)
@@ -42,11 +44,76 @@ class CompatibilityTest(unittest.TestCase):
         for raw, reason in [
             (function(kind=3), "event-3@4"),
             (function(line(0x1666)), "opcode-1666@17"),
-            (function(args=b"\x01\x00\x04"), "parameter-type-4@4"),
             (function(line(0x1E)), "missing-invocation-context"),
         ]:
             with self.subTest(reason=reason):
                 self.assertEqual(audit.parse(record(raw)).blocker, reason)
+
+    def test_ref_binding_and_next_gap_are_distinct(self):
+        refs = [(b"SCRV", struct.pack("<I", 34))]
+        fields = [(34, 0), (1, 0), (34, 0), (2, 1)]
+        args = b"\x22\0\x04\x01\0\x00\x02\0\x01"
+        script = audit.parse(
+            record(function(line(0x1666), args=args), refs, fields, 40)
+        )
+        self.assertEqual(script.ref_parameters, (34,))
+        self.assertTrue(script.bindable)
+        self.assertEqual(script.blocker, "opcode-1666@26")
+        prefix = struct.pack("<HH", 28, 1)
+        code = function(prefix + line(0x1021), args=args)
+        self.assertEqual(
+            audit.parse(record(code, refs, fields, 40)).blocker, "reference-prefix@26"
+        )
+
+    def test_binder_limits_and_unsupported_types(self):
+        slots = [(i, 1) for i in range(1, 12)]
+        args = b"".join(struct.pack("<HB", *slot) for slot in slots)
+        for raw, fields, count, reason in [
+            (function(args=args[:-3]), slots, 96, "missing-invocation-context"),
+            (function(args=args), slots, 97, "argument-limit@4"),
+            (function(), (), 97, "local-limit@4"),
+            (function(cleanup=b"\x01\0"), [(1, 0)], 1, "function-local-cleanup@4"),
+            (function(args=b"\x01\0\x02"), [(1, 1)], 1, "parameter-type-2@4"),
+            (function(args=b"\x01\0\x03"), [(1, 0)], 1, "parameter-type-3@4"),
+            (function(kind=1), (), 0, "event-1@4"),
+            (line(29), (), 0, "no-block"),
+        ]:
+            with self.subTest(reason=reason):
+                script = audit.parse(record(raw, declarations=fields, slots=count))
+                self.assertEqual(script.blocker, reason)
+                self.assertEqual(
+                    script.bindable, reason == "missing-invocation-context"
+                )
+
+    def test_inconsistent_parameter_metadata(self):
+        ref = [(b"SCRV", struct.pack("<I", 1))]
+        arg = b"\x01\0\x04"
+        for args, refs, fields in [
+            (arg, (), [(1, 0)]),
+            (arg, ref, []),
+            (arg, ref, [(1, 1)]),
+            (arg, ref, [(1, 1), (1, 0)]),
+            (arg, ref * 2, [(1, 0)]),
+            (arg * 2, ref, [(1, 0)]),
+            (b"\x01\0\x01", (), [(1, 0)]),
+            (b"\x01\0\x00", ref, [(1, 0)]),
+            (b"\x02\0\x01", (), [(2, 1)]),
+            (b"\x00\0\x01", (), [(0, 1)]),
+        ]:
+            with (
+                self.subTest(args=args, refs=refs, fields=fields),
+                self.assertRaises(ValueError),
+            ):
+                audit.parse(record(function(args=args), refs, fields, 1))
+
+    def test_standalone_probe_is_not_a_bound_call_target(self):
+        call = line(0x1883, b"\x01\x05\x00R\x01\x00\x00")
+        target = 0x015FBB93
+        self.assertIn(target, audit.FULL)
+        script = audit.parse(
+            record(function(call), [(b"SCRO", struct.pack("<I", target))])
+        )
+        self.assertEqual(script.blocker, "unbound-call-015FBB93@17")
 
     def test_bad_envelope(self):
         good = function(line(0x1E))
@@ -118,3 +185,44 @@ class CompatibilityTest(unittest.TestCase):
         script = audit.parse(record(code, [(b"SCRO", struct.pack("<I", 123))]))
         self.assertEqual(script.blocker, "unbound-call-0000007B@17")
         self.assertEqual(script.calls, {123})
+
+    def test_leading_ref_command_is_separate_from_outer_gap(self):
+        def probe(op, prefix, expr, kind=b"SCRV", size=None):
+            data = (
+                prefix + struct.pack("<H", len(expr) if size is None else size) + expr
+            )
+            return audit.parse(
+                record(
+                    function(line(op, data)),
+                    [(kind, struct.pack("<I", 3))],
+                    [(3, 0)],
+                    3,
+                )
+            )
+
+        token = b" r\x01\0X\x3b\x15\x02\0hi"
+        for op, prefix in [
+            (0x15, b"s\x01\0"),
+            (0x15, b"r\x02\0f\x01\0"),
+            (0x16, b"\x01\0"),
+            (0x18, b"\x01\0"),
+        ]:
+            script = probe(op, prefix, token)
+            self.assertEqual(script.ref_commands, {17: (3, 0x153B)})
+            self.assertEqual(script.blocker, "missing-invocation-context")
+        for expr, kind in [
+            (b" 1" + token, b"SCRV"),
+            (token, b"SCRO"),
+            (b" r\x01\0s\x02\0", b"SCRV"),
+        ]:
+            self.assertFalse(probe(0x16, b"\0\0", expr, kind).ref_commands)
+        for bad in [
+            token[:5],
+            token[:-1],
+            token.replace(b"\x01", b"\x00"),
+            token.replace(b"\x01", b"\x02"),
+        ]:
+            with self.assertRaises(ValueError):
+                probe(0x16, b"\0\0", bad)
+        with self.assertRaises(ValueError):
+            probe(0x16, b"\0\0", token, size=len(token) - 1)

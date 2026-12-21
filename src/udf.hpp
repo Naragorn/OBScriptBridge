@@ -1,0 +1,191 @@
+#pragma once
+#include "chain_numbers.hpp"
+#include "frame.hpp"
+#include <atomic>
+#include <initializer_list>
+#include <map>
+#include <set>
+#include <variant>
+
+namespace bridge::udf {
+constexpr Word maxLocals = 96, maxArgs = 10;
+struct Local {
+    Word slot, integer;
+};
+struct Link {
+    bool variable; // SCRV local slot, otherwise SCRO source FormID.
+    Word value;
+};
+// A borrowed view. Keep code, declarations and links alive and unchanged
+// through the last call using this script or its Environment.
+struct Script {
+    Function body;
+    std::span<const Local> declarations;
+    std::span<const Link> links;
+};
+struct Mapping {
+    Word source, loaded;
+};
+
+// Handles belong to a single immutable load snapshot. Only its explicit
+// source-to-loaded map can mint a non-null handle. Never retain a game pointer.
+class Form {
+    friend class Environment;
+    std::uint64_t epoch{};
+    Word loaded{};
+    Form(std::uint64_t epoch, Word id) : epoch(epoch), loaded(id) {}
+
+  public:
+    Form() = default;
+    Word id() const { return loaded; }
+    bool operator==(const Form &) const = default;
+};
+
+class Datum {
+    std::variant<double, Form> value;
+
+  public:
+    Datum() = default;
+    Datum(double n) : value(n) { require(std::isfinite(n), "nonfinite argument"); }
+    Datum(Form form) : value(form) {}
+    bool isForm() const { return std::holds_alternative<Form>(value); }
+    double number() const {
+        require(!isForm(), "expected number");
+        return std::get<double>(value);
+    }
+    Form form() const {
+        require(isForm(), "expected form");
+        return std::get<Form>(value);
+    }
+    Form nullable() const {
+        if (isForm())
+            return form();
+        require(number() == 0, "cannot convert nonzero number to form");
+        return {};
+    }
+    bool equals(Datum other) const {
+        if (isForm() == other.isForm())
+            return value == other.value;
+        auto ref = isForm() ? form() : other.form();
+        return !ref.id() && (isForm() ? other : *this).number() == 0;
+    }
+    bool truth() const { return isForm() ? form().id() != 0 : number() != 0; }
+};
+
+class Environment {
+    static inline std::atomic<std::uint64_t> next{1};
+    const std::uint64_t epoch = next.fetch_add(1, std::memory_order_relaxed);
+    std::map<Word, Word> loaded;
+    std::map<Word, Script> functions;
+
+  public:
+    explicit Environment(std::span<const Mapping> forms, std::span<const Script> scripts = {}) {
+        require(epoch != 0, "invalid reference generation");
+        std::set<Word> unique;
+        for (auto [source, id] : forms)
+            require(source && id && loaded.emplace(source, id).second && unique.insert(id).second,
+                    "invalid form mapping");
+        for (const auto &s : scripts)
+            require(s.body.id && functions.emplace(s.body.id, s).second, "ambiguous function");
+    }
+    Environment(const Environment &) = delete;
+    Environment &operator=(const Environment &) = delete;
+    Form resolve(Word source) const {
+        if (!source)
+            return {};
+        auto it = loaded.find(source);
+        require(it != loaded.end(), "unmapped form");
+        return Form(epoch, it->second);
+    }
+    void check(Form v) const { require(!v.id() || v.epoch == epoch, "stale reference"); }
+    const Script &lookup(Word source) const {
+        auto it = functions.find(source);
+        require(it != functions.end(), "unbound function");
+        return it->second;
+    }
+};
+
+enum class Type : std::uint8_t { real = 0, integer = 1, form = 4, missing = 255 };
+
+class Activation {
+    LocalFrame<Datum, maxLocals> frame;
+    std::array<Type, maxLocals> types{};
+    const Script &script;
+    const Link &link(Word index) const {
+        require(index && index <= script.links.size(), "invalid reference index");
+        return script.links[index - 1];
+    }
+    Type &declared(Word slot) {
+        frame.local(slot);
+        return types[slot - 1];
+    }
+
+  public:
+    const Environment &env;
+    Datum result{};
+    Activation(const Environment &env, const Script &script)
+        : frame{script.body}, script(script), env(env) {
+        require(script.body.locals <= maxLocals, "too many function locals");
+        types.fill(Type::missing);
+        for (auto [slot, flag] : script.declarations) {
+            require(flag <= 1, "invalid local flag");
+            auto &t = declared(slot);
+            auto type = flag ? Type::integer : Type::real;
+            require(t == Type::missing || t == type, "conflicting local declarations");
+            t = type;
+        }
+        for (auto [variable, slot] : script.links) {
+            if (!variable)
+                continue;
+            auto &t = declared(slot);
+            require(t == Type::real, "invalid reference local");
+            t = Type::form;
+            frame.local(slot) = Form{};
+        }
+    }
+    Type type(Word slot) {
+        auto t = declared(slot);
+        require(t != Type::missing, "undeclared local");
+        return t;
+    }
+    Datum read(Word slot) {
+        type(slot);
+        return frame.local(slot);
+    }
+    void write(Word slot, Datum arg, bool classicSet = false) {
+        auto t = type(slot);
+        if (t == Type::form) {
+            auto value = arg.nullable();
+            env.check(value);
+            frame.local(slot) = value;
+        } else {
+            auto n = arg.number();
+            frame.local(slot) =
+                t == Type::integer ? chain::localInteger(classicSet ? n : std::floor(n)) : n;
+        }
+    }
+    Form reference(Word index) {
+        auto entry = link(index);
+        return entry.variable ? read(entry.value).form() : env.resolve(entry.value);
+    }
+    const Script &target(Word index) const {
+        auto entry = link(index);
+        require(!entry.variable, "dynamic function target");
+        return env.lookup(entry.value);
+    }
+    void bind(Reader &body, std::span<const Datum> args) {
+        require(args.size() <= maxArgs, "argument limit");
+        std::array<bool, maxLocals> assigned{};
+        parameters(body, args.size(), [&](Word i, Word slot, Word tag) {
+            require(static_cast<Word>(type(slot)) == tag, "parameter type mismatch");
+            require(!assigned[slot - 1], "repeated parameter slot");
+            assigned[slot - 1] = true;
+            write(slot, args[i]);
+        });
+    }
+};
+Datum call(const Environment &, const Script &, std::span<const Datum>);
+inline Datum call(const Environment &env, const Script &script, std::initializer_list<Datum> args) {
+    return call(env, script, std::span(args));
+}
+} // namespace bridge::udf

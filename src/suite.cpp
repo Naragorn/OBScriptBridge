@@ -3,6 +3,7 @@
 #include "fixture.hpp"
 #include "generator.hpp"
 #include "live.hpp"
+#include "ref_fixture.hpp"
 #include "rooms.hpp"
 #include "world_generation.hpp"
 #include <bit>
@@ -81,6 +82,22 @@ void replay(Reader &input, Word n, const Pair &pair, Arrays &arrays, QuestArrays
         require(r.value == expected && r.count == calls, "result or call count mismatch");
     }
     input.end();
+}
+void checkRefs(const fs::path &root, const std::string &id, Word pid, const Pair &pair,
+               QuestSlots &slots) {
+    auto input = root / "refs.bin", proof = root / "refs.txt";
+    require(!fs::exists(proof), "previous reference trace");
+    if (!fs::exists(input))
+        return;
+    auto raw = read(input, 1253);
+    require(digest(raw) == "c357c1d9a568d784e806570cf845afd17b10a58772fa07736e1babcf59a90d9c",
+            "unexpected reference bytecode");
+    std::ofstream out;
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out.open(proof, std::ios::binary);
+    out << "REF13 " << id << ' ' << pid << ' ' << slots.id() << '\n';
+    probe::exercise(raw, pair.quest, slots.id(), out);
+    out.close();
 }
 void checkChain(const fs::path &root, const std::string &id, Word pid, const Pair &pair,
                 QuestSlots &slots, world::Inputs *inputs) {
@@ -180,6 +197,7 @@ void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlot
     log.close();
     out << "PASS " << n << "\n";
     out.close();
+    checkRefs(root, id, pid, pair, slots);
     checkChain(root, id, pid, pair, slots, inputs);
 }
 } // namespace bridge

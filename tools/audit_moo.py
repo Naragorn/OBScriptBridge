@@ -16,11 +16,16 @@ import encounter_rules
 import generator_fixture as generator
 import keyhole_script
 import pilot_fixture as pilot
+import ref_fixture
 import refute
 import rooms_fixture as rooms
 import verify_rooms
 
 ID_DIGEST = "249bb3f86968a67e70293763184b924c0dd68fcd76f0a6926c27e5f912608b98"
+
+# Conditional Set statements run once per matching input. Every other
+# statement in the six Ref probes dispatches once per invocation.
+REF_SET_HITS = {0x014404FF: 2, 0x014F973C: 3, 0x01508120: 6}
 
 
 # These records inform specialization of a private native fixture. The
@@ -42,9 +47,40 @@ def check_coverage(scripts, visits):
         raise ValueError("Incomplete or unexpected script set")
     if set(visits) != audit.FULL | audit.FRAGMENTS.keys():
         raise ValueError("Incomplete or unexpected VM dispatch set")
+    for form, entries in audit.REF_PROBES.items():
+        if visits[form].entries != entries:
+            raise ValueError(f"Unexpected Ref entry count for {form:08X}")
+        expected = {
+            offset: REF_SET_HITS.get(form, entries) if op == 0x15 else entries
+            for offset, op in scripts[form].ops.items()
+            if op not in (0x1D, 0x10)
+        }
+        if dict(visits[form].counts) != expected:
+            raise ValueError(f"Unexpected Ref statement counts for {form:08X}")
 
 
-def rows(scripts, visits, counts, classic):
+def check_bindings(scripts, lines):
+    """Check each observed result, including expected refusals and non-functions."""
+    bound = {}
+    for form, line in zip(sorted(scripts), lines, strict=True):
+        if line != f"{form} {int(scripts[form].bindable)}":
+            raise ValueError(f"Unexpected binding result for {form:08X}: {line!r}")
+        bound[form] = line.endswith(" 1")
+    return bound
+
+
+def game_refs(game, nonce, required=False):
+    # Older captures have neither file. A partial capture fails verification.
+    if not required and not any(
+        (game / name).exists() for name in ("refs.bin", "refs.txt")
+    ):
+        return False
+    if ref_fixture.verify(game, nonce) != sum(audit.REF_PROBES.values()):
+        raise ValueError("Incomplete Remastered Ref evidence")
+    return True
+
+
+def rows(scripts, visits, counts, classic, bound, refs=False):
     for form, script in scripts.items():
         stats = visits.get(form, audit.Visits())
         status = "error" if script.error else "skipped"
@@ -59,6 +95,12 @@ def rows(scripts, visits, counts, classic):
             "bytes": len(script.code),
             "outer_records": len(script.ops),
             "error": script.error,
+            "ref_parameter_slots": script.ref_parameters,
+            "leading_ref_commands": {
+                position: {"slot": slot, "opcode": f"{opcode:04X}"}
+                for position, (slot, opcode) in script.ref_commands.items()
+            },
+            "host_bound": bound[form],
             "first_static_gap": gap,
             "direct_calls": [f"{i:08X}" for i in sorted(script.calls)],
             "vm": status,
@@ -66,10 +108,11 @@ def rows(scripts, visits, counts, classic):
             "entries": stats.entries,
             "dispatches": dict(sorted(stats.counts.items())),
             "classic_top_level_cases": counts.get(form, 0) if classic else 0,
+            "remastered_ref_cases": audit.REF_PROBES.get(form, 0) if refs else 0,
         }
 
 
-def exercise(data, host, work):
+def exercise(data, scripts, host, work):
     nonce = secrets.token_hex(16)
     chain.write_private(
         work,
@@ -80,13 +123,17 @@ def exercise(data, host, work):
             **chain.extract(data),
             "generator.bin": generator.extract(data),
             "rooms.bin": rooms.extract(data),
+            "bindings.bin": ref_fixture.binding_inputs(scripts),
+            "refs.bin": ref_fixture.binding_inputs(
+                {f: scripts[f] for f in audit.REF_PROBES}
+            ),
         },
     )
     trace = subprocess.run(
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    refute.verify(work, host=True, require_expanded=True, expected_nonce=nonce)
+    ref_fixture.verify(work, nonce, host=True)
     return trace.stdout.splitlines()
 
 
@@ -114,15 +161,20 @@ def run(args):
     scripts = audit.collect(pilot.records(data))
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        trace = exercise(data, args.host, work)
+        trace = exercise(data, scripts, args.host, work)
+        bound = check_bindings(
+            scripts, (work / "bindings.txt").read_text("ascii").splitlines()
+        )
         visited = audit.hits(trace, scripts)
         check_coverage(scripts, visited)
         counts = {}
+        refs = False
         if args.game:
             counts = validate_game(
                 work, args.game, args.nonce, args.classic, args.classic_pid
             )
-    report = list(rows(scripts, visited, counts, bool(args.game)))
+            refs = game_refs(args.game, args.nonce, args.require_refs)
+    report = list(rows(scripts, visited, counts, bool(args.game), bound, refs))
     if len(report) != audit.TOTAL:
         raise ValueError("Incomplete report")
     summary = {
@@ -130,9 +182,17 @@ def run(args):
         "scripts": len(report),
         "vm": dict(Counter(r["vm"] for r in report)),
         "dispatch_source": "host",
+        "host_bound": sum(bound.values()),
+        "scripts_with_ref_parameters": sum(
+            bool(r["ref_parameter_slots"]) for r in report
+        ),
+        "host_bound_with_ref": sum(
+            r["host_bound"] for r in report if r["ref_parameter_slots"]
+        ),
         "game_nonce": args.nonce,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
+        "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
         "first_static_gaps": dict(
             Counter(
                 r["first_static_gap"].split("@")[0]
@@ -160,7 +220,12 @@ def main():
     parser.add_argument("--nonce")
     parser.add_argument("--classic", type=Path)
     parser.add_argument("--classic-pid", type=int)
+    parser.add_argument(
+        "--require-refs", action="store_true", help="Require Phase 13 game evidence"
+    )
     args = parser.parse_args()
+    if args.require_refs and not args.game:
+        parser.error("--require-refs needs game evidence")
     evidence = (args.game, args.nonce, args.classic, args.classic_pid)
     if any(v is not None for v in evidence) and not all(evidence):
         parser.error("Provide all four comparison options or none")

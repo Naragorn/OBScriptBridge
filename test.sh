@@ -58,6 +58,8 @@ for file in chain_vm chain generator rooms vm; do
     "${CXX:-clang++}" "${flags[@]}" -c "src/$file.cpp" -o "$work/$file.o"
     objects+=("$work/$file.o")
 done
+"${CXX:-clang++}" "${flags[@]}" tests/ref_test.cpp "${objects[@]}" -o "$work/ref"
+"$work/ref"
 "${CXX:-clang++}" "${flags[@]}" tests/rooms_test.cpp "${objects[@]}" -o "$work/rooms"
 "$work/rooms" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/world_generation_test.cpp "${objects[@]}" -o "$work/world-generation"
@@ -73,6 +75,7 @@ python3 tests/chain_walks.py "$work/walks" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/vm_test.cpp src/vm.cpp -o "$work/unit"
 "$work/unit" "$base/pair.bin"
 "${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp "${objects[@]}" -lcrypto -o "$work/host"
+python3 tools/ref_fixture.py --esp "$esp" --out "$expanded"
 for variant in base expanded; do
     root=$work/$variant
     nonce=$(openssl rand -hex 16)
@@ -82,7 +85,7 @@ for variant in base expanded; do
     grep -Fxq 'restored 0 0' "$root/quest.txt"
     grep -Fxq 'PASS 12' "$root/quest.txt"
     if [[ $variant == expanded ]]; then
-        python3 tools/verify_quest.py "$root" --nonce "$nonce" --host
+        python3 tools/ref_fixture.py --verify "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
         python3 tools/verify_rooms.py "$root" --nonce "$nonce" --host
         grep -Fxq 'PASS 20' "$root/generator.txt"
@@ -92,6 +95,25 @@ for variant in base expanded; do
     if "$work/host" "$root" 2>/dev/null; then
         echo 'Accepted stale output' >&2
         exit 1
+    fi
+done
+for name in corrupt stale; do
+    root="$work/ref-$name"
+    mkdir "$root"
+    cp "$expanded/"{pair.bin,cases.bin,nonce.txt,refs.bin} "$root/"
+    if [[ $name == stale ]]; then
+        echo old > "$root/refs.txt"
+    else
+        printf '?' | dd of="$root/refs.bin" conv=notrunc status=none
+    fi
+    if "$work/host" "$root" 2>/dev/null; then
+        echo "Accepted $name Ref probe"
+        exit 1
+    fi
+    if [[ $name == stale ]]; then
+        grep -Fxq old "$root/refs.txt"
+    else
+        test ! -f "$root/refs.txt"
     fi
 done
 mkdir "$work/invalid"

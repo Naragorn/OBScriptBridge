@@ -34,3 +34,5 @@ actor.txt
 
 # Local script audit reports
 compatibility.json
+bindings.txt
+refs.txt

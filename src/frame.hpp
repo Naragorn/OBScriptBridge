@@ -1,6 +1,20 @@
 #pragma once
 #include "vm.hpp"
 namespace bridge {
+template <class Visitor> void parameters(Reader &body, std::size_t count, Visitor visit) {
+    require(body.u16() == 0x1d && body.u16() == 0 && body.u16() == 0x10, "script header");
+    Reader block{body.take(body.u16())};
+    require(block.u16() == 7 && block.u32() == body.tail.size(), "function block");
+    block.expect(1);
+    require(block.byte() == count, "arity");
+    for (Word i = 0; i < count; ++i) {
+        auto slot = block.u16();
+        visit(i, slot, block.byte());
+    }
+    block.expect(0);
+    block.end();
+}
+
 template <class T, std::size_t Capacity> struct LocalFrame {
     const Function &script;
     std::array<T, Capacity> vars{};
@@ -10,18 +24,10 @@ template <class T, std::size_t Capacity> struct LocalFrame {
     }
     using FloatSlot = bool (*)(Word, Word);
     void bind(Reader &body, std::span<const T> args, FloatSlot isFloat = nullptr) {
-        require(body.u16() == 0x1d && body.u16() == 0 && body.u16() == 0x10, "script header");
-        Reader block{body.take(body.u16())};
-        require(block.u16() == 7 && block.u32() == body.tail.size(), "function block");
-        block.expect(1);
-        require(block.byte() == args.size(), "arity");
-        for (T arg : args) {
-            auto slot = block.u16();
-            block.expect(isFloat && isFloat(script.id, slot) ? 0 : 1);
-            local(slot) = arg;
-        }
-        block.expect(0);
-        block.end();
+        parameters(body, args.size(), [&](Word i, Word slot, Word type) {
+            require(type == (isFloat && isFloat(script.id, slot) ? 0u : 1u), "wrong argument type");
+            local(slot) = args[i];
+        });
     }
 };
 using Frame = LocalFrame<int, 16>;

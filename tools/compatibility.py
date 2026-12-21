@@ -15,6 +15,8 @@ import pilot_fixture as pilot
 import rooms_fixture as rooms
 
 TOTAL = 1899
+MAX_PARAMETERS = 10
+MAX_LOCALS = 96
 # The two VMs dispatch these outer statements. Their operands, variable
 # bindings and nested commands have considerably narrower support.
 STATEMENTS = {
@@ -43,11 +45,21 @@ FRAGMENTS = {
     chain.EVENTS: ((188, 233), (17, 308)),
     generator.TILES: ((2928, 6428),),
 }
-FULL = (
+BOUND_TARGETS = (
     {pilot.SIDES, pilot.TILE, chain.ALCOVE, chain.TUNNEL}
     | set(generator.SCRIPTS)
     | set(rooms.SCRIPTS)
 ) - FRAGMENTS.keys()
+# These are standalone calls. Other scripts cannot assume a binding to them.
+REF_PROBES = {
+    0x014404FF: 16,
+    0x014F973C: 5,
+    0x01508120: 8,
+    0x015EF50E: 3,
+    0x015EF510: 3,
+    0x015FBB93: 3,
+}
+FULL = BOUND_TARGETS | REF_PROBES.keys()
 
 
 @dataclass
@@ -58,11 +70,40 @@ class Script:
     calls: set[int] = field(default_factory=set)
     blocker: str = ""
     error: str = ""
+    local_count: int = 0
+    declarations: tuple[tuple[int, int], ...] = ()
+    references: tuple[tuple[bytes, int], ...] = ()
+    ref_parameters: tuple[int, ...] = ()
+    bindable: bool = False
+    ref_commands: dict[int, tuple[int, int]] = field(default_factory=dict)
 
 
 def reason(script, offset, text):
     if not script.blocker:
         script.blocker = f"{text}@{offset}"
+
+
+def check_parameters(script, parameters):
+    # SLSD may be sparse or repeat a slot with an identical type flag.
+    flags = {}
+    for slot, flag in script.declarations:
+        if not 1 <= slot <= script.local_count or flag not in (0, 1):
+            raise ValueError("invalid local declaration")
+        if flags.setdefault(slot, flag) != flag:
+            raise ValueError("conflicting local declarations")
+    refs = set()
+    for kind, slot in script.references:
+        if kind == b"SCRV":
+            if flags.get(slot) != 0 or slot in refs:
+                raise ValueError("invalid local reference")
+            refs.add(slot)
+    if len({s for s, _ in parameters}) != len(parameters):
+        raise ValueError("duplicate parameter slot")
+    for slot, tag in parameters:
+        if slot not in flags or (tag == 4) != (slot in refs):
+            raise ValueError("inconsistent parameter reference")
+        if tag in (0, 1) and flags[slot] != tag:
+            raise ValueError("inconsistent numeric parameter type")
 
 
 def begin(script, offset, line):
@@ -78,13 +119,23 @@ def begin(script, offset, line):
         end = 8 + count * 3
         if end >= len(line) or len(line) != end + 1 + line[end] * 2:
             raise ValueError("invalid function arguments")
-        if count > 7:
+        parameters = list(struct.iter_unpack("<HB", line[8:end]))
+        check_parameters(script, parameters)
+        script.ref_parameters = tuple(slot for slot, tag in parameters if tag == 4)
+        if count > MAX_PARAMETERS:
             reason(script, offset, "argument-limit")
-        for tag in line[10:end:3]:
-            if tag not in (0, 1):
+        for _, tag in parameters:
+            if tag not in (0, 1, 4):
                 reason(script, offset, f"parameter-type-{tag}")
         if line[end]:
             reason(script, offset, "function-local-cleanup")
+        if script.local_count > MAX_LOCALS:
+            reason(script, offset, "local-limit")
+        script.bindable = (
+            not script.blocker
+            and offset == 4
+            and 8 + len(line) + length == len(script.code)
+        )
     return offset + 4 + len(line) + length
 
 
@@ -97,12 +148,36 @@ def call(script, offset, line, refs):
     kind, target = refs[index - 1]
     if kind == b"SCRO":
         script.calls.add(target)
-        if target not in FULL:
+        if target not in BOUND_TARGETS:
             reason(script, offset, f"unbound-call-{target:08X}")
     else:
         reason(script, offset, "dynamic-call")
+    # Only the existing outpost fixture has direct call bindings in this scan.
+    # Its outgoing argument buffer is smaller than the general typed binder.
     if line[6] > 7:
         reason(script, offset, "argument-limit")
+
+
+def leading_command(script, offset, op, line, refs):
+    """Recognize only a command on a local Ref at the start of a classic expression."""
+    # Set carries a local destination, optionally qualified. If/ElseIf start
+    # with a 16-bit jump count. The expression length excludes its own word.
+    start = 2
+    if op == 0x15:
+        start = 6 if line.startswith(b"r") else 3
+    expr = line[start + 2 :]
+    if len(line) < start + 2 or len(expr) != struct.unpack_from("<H", line, start)[0]:
+        raise ValueError("invalid classic expression size")
+    if not expr.startswith(b" r") or expr[4:5] != b"X":
+        return
+    if len(expr) < 9:
+        raise ValueError("truncated command on reference")
+    index, command, size = struct.unpack_from("<HxHH", expr, 2)
+    if not 1 <= index <= len(refs) or size > len(expr) - 9:
+        raise ValueError("invalid command on reference")
+    kind, slot = refs[index - 1]
+    if kind == b"SCRV":
+        script.ref_commands[offset] = slot, command
 
 
 def scan(script, refs):
@@ -141,6 +216,8 @@ def scan(script, refs):
             if size or cursor != end:
                 raise ValueError("wrong block boundary")
             end = None
+        elif op in (0x15, 0x16, 0x18):
+            leading_command(script, offset, op, line, refs)
         elif op == 0x1883:
             call(script, offset, line, refs)
         elif op not in STATEMENTS:
@@ -157,11 +234,16 @@ def parse(body):
     parts = list(pilot.fields(body))
     code = pilot.single(parts, b"SCDA")
     name = pilot.single(parts, b"EDID").rstrip(b"\0").decode("ascii")
-    _, count, size, _, _ = struct.unpack("<5I", pilot.single(parts, b"SCHR"))
-    refs = [(k, struct.unpack("<I", v)[0]) for k, v in parts if k in (b"SCRO", b"SCRV")]
+    _, count, size, slots, _ = struct.unpack("<5I", pilot.single(parts, b"SCHR"))
+    refs = tuple(
+        (k, struct.unpack("<I", v)[0]) for k, v in parts if k in (b"SCRO", b"SCRV")
+    )
+    declarations = tuple(struct.unpack("<I12xB7x", v) for k, v in parts if k == b"SLSD")
     if len(refs) != count or len(code) != size:
         raise ValueError("script metadata mismatch")
-    script = Script(name, code)
+    script = Script(
+        name, code, local_count=slots, declarations=declarations, references=refs
+    )
     scan(script, refs)
     return script
 

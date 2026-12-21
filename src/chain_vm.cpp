@@ -1,6 +1,7 @@
 #include "chain.hpp"
 #include "chain_numbers.hpp"
 #include "frame.hpp"
+#include "udf.hpp"
 #ifdef OBSB_AUDIT
 #include "dispatch.hpp"
 #endif
@@ -29,11 +30,13 @@ bool arraySlot(const Session &s, Word slot) {
     return rooms::isArray(slot);
 }
 
-enum class Kind { number, local, scalar, root, child, cell, key, constructed };
+using udf::Datum;
+enum class Kind { direct, number, local, scalar, root, child, cell, key, constructed };
 struct Value {
     Kind kind;
     int data;
     int key = 0;
+    Datum direct{};
 };
 Value constant(int n) {
     return {Kind::number, n};
@@ -58,13 +61,45 @@ template <class T> struct Stack {
 
 using ScriptFrame = LocalFrame<double, 27>;
 struct Machine {
-    Session &s;
+    Session *context;
+    Session &session() const {
+        require(context, "unbound session");
+        return *context;
+    }
     ScriptFrame f;
     std::span<const int> rolls;
     Trace trace{};
 
     unsigned nesting{};
+    udf::Activation *typed{};
+    Word *remaining{};
+
+    Datum local(Word slot) { return typed ? typed->read(slot) : Datum(f.local(slot)); }
+    bool isFloatToken(Word slot) const {
+        return typed ? typed->type(slot) != udf::Type::integer : rooms::isFloat(f.script.id, slot);
+    }
+    Datum scalar(Value v) {
+        if (v.kind == Kind::direct)
+            return v.direct;
+        if (v.kind == Kind::local)
+            return local(v.data);
+        return number(v);
+    }
+    static Datum runTyped(const udf::Environment &env, const udf::Script &script,
+                          std::span<const Datum> args, unsigned depth, Word &budget) {
+        require(depth < 8, "invalid function context or call depth");
+        udf::Activation activation(env, script);
+        Reader body{script.body.code};
+        activation.bind(body, args);
+        Machine child{nullptr, ScriptFrame{script.body}, {}};
+        child.nesting = depth + 1;
+        child.remaining = &budget;
+        child.typed = &activation;
+        child.execute(body, {});
+        return activation.result;
+    }
     Word questRef() const {
+        require(!typed, "unbound quest access");
         if (f.script.id == initializer)
             return 4;
         return (f.script.id == generator::tiles || f.script.id == rooms::position) ? 2 : 1;
@@ -73,25 +108,26 @@ struct Machine {
         switch (v.kind) {
         case Kind::number:
             return v.data;
+        case Kind::direct:
         case Kind::local:
-            return integer(f.local(v.data));
+            return integer(scalar(v).number());
         case Kind::scalar:
-            return integer(s.host.read(v.data));
+            return integer(session().host.read(v.data));
         case Kind::cell:
-            return integer(s.arrays.get(v.data, v.key));
+            return integer(session().arrays.get(v.data, v.key));
         default:
             throw Error("not numeric");
         }
     }
     Word array(Value v) const {
         if (v.kind == Kind::root)
-            return s.root(v.data);
+            return session().root(v.data);
         require(v.kind == Kind::child, "expected packed array");
-        return s.arrays.row(v.data, v.key);
+        return session().arrays.row(v.data, v.key);
     }
     Value subscript(Value v, int key) const {
         auto id = array(v);
-        if (s.arrays.isMap(id))
+        if (session().arrays.isMap(id))
             return {Kind::key, static_cast<int>(id), key};
         bool parent = v.kind == Kind::root && (v.data == 1465 || v.data == 1673 || v.data == 1694);
         return {parent ? Kind::child : Kind::cell, static_cast<int>(id), key};
@@ -99,24 +135,31 @@ struct Machine {
     Value variable(Reader &in) const {
         auto type = in.byte(), ref = in.u16(), slot = in.u16();
         if (!ref) {
-            require(type == (rooms::isFloat(f.script.id, slot) ? 0u : 1u), "wrong local type");
+            auto expected = typed ? static_cast<Word>(typed->type(slot))
+                                  : (rooms::isFloat(f.script.id, slot) ? 0u : 1u);
+            require(type == expected, "wrong local type");
             return {Kind::local, static_cast<int>(slot)};
         }
         require(ref == questRef(), "wrong quest reference");
-        bool root = arraySlot(s, slot);
+        bool root = arraySlot(session(), slot);
         require(type == (root ? 3u : 1u), "wrong variable type");
         return {root ? Kind::root : Kind::scalar, static_cast<int>(slot)};
     }
     void assign(Value target, Value value) {
+        if (typed) {
+            require(target.kind == Kind::local, "expected local destination");
+            typed->write(target.data, scalar(value));
+            return;
+        }
         if (value.kind == Kind::constructed) {
             if (target.kind == Kind::root) {
-                require(!s.root(target.data), "occupied array slot");
-                s.host.write(target.data, value.data);
-                require(s.root(target.data) == static_cast<Word>(value.data),
+                require(!session().root(target.data), "occupied array slot");
+                session().host.write(target.data, value.data);
+                require(session().root(target.data) == static_cast<Word>(value.data),
                         "array readback failed");
             } else {
                 require(target.kind == Kind::child, "expected child destination");
-                s.arrays.append(target.data, target.key, value.data);
+                session().arrays.append(target.data, target.key, value.data);
             }
             return;
         }
@@ -124,10 +167,10 @@ struct Machine {
         if (target.kind == Kind::local)
             f.local(target.data) = n;
         else if (target.kind == Kind::cell) {
-            s.arrays.put(target.data, target.key, n);
+            session().arrays.put(target.data, target.key, n);
             ++trace.writes;
         } else if (target.kind == Kind::key) {
-            s.arrays.putKey(target.data, target.key, n);
+            session().arrays.putKey(target.data, target.key, n);
             ++trace.writes;
         } else
             throw Error("invalid assignment");
@@ -136,6 +179,10 @@ struct Machine {
         require(in.u16() == 0, "unexpected command reference");
         auto op = in.u16();
         auto args = in.field();
+        if (typed) {
+            require(op == 0x1883, "unsupported function expression command");
+            return {Kind::direct, 0, 0, invoke(args)};
+        }
         if (op == 0x1767) {
             args.expect(1);
             auto tokens = args.field();
@@ -143,26 +190,26 @@ struct Machine {
             auto ref = variable(tokens);
             tokens.end();
             args.end();
-            return constant(s.arrays.packedSize(array(ref)));
+            return constant(session().arrays.packedSize(array(ref)));
         }
         if (op == 0x1874) {
-            require(s.runtime, "missing map context");
+            require(session().runtime, "missing map context");
             args.expect(2);
             auto id = array(extended(args.field()));
             auto key = number(extended(args.field()));
             args.end();
-            bool present = s.arrays.hasKey(id, key);
+            bool present = session().arrays.hasKey(id, key);
             if (!present)
-                ++s.runtime->counters.misses;
+                ++session().runtime->counters.misses;
             return constant(present);
         }
         require(op == 0x1766 && args.u16() == 1, "expected ar_Construct");
         auto text = args.take(args.u16());
         std::string_view kind(reinterpret_cast<const char *>(text.data()), text.size());
-        require(kind == "Array" || (s.runtime && kind == "Map"), "unsupported array kind");
+        require(kind == "Array" || (session().runtime && kind == "Map"), "unsupported array kind");
         args.end();
         ++trace.constructs;
-        auto id = kind == "Map" ? s.arrays.constructMap() : s.arrays.construct();
+        auto id = kind == "Map" ? session().arrays.constructMap() : session().arrays.construct();
         return {Kind::constructed, static_cast<int>(id)};
     }
     static int binary(Word op, int left, int right) {
@@ -203,6 +250,8 @@ struct Machine {
             auto op = in.byte();
             if (op == 'V')
                 st.push(variable(in));
+            else if (op == 'R' && typed)
+                st.push({Kind::direct, 0, 0, typed->reference(in.u16())});
             else if (op == 'B')
                 st.push(constant(in.byte()));
             else if (op == 'I')
@@ -220,6 +269,15 @@ struct Machine {
                 auto value = st.pop();
                 assign(st.finish(), value);
                 return constant(0);
+            } else if (typed && op == 0x15) {
+                st.push(constant(!scalar(st.pop()).truth()));
+            } else if (typed && (op == 1 || op == 2)) {
+                bool right = scalar(st.pop()).truth();
+                bool left = scalar(st.pop()).truth();
+                st.push(constant(op == 1 ? left || right : left && right));
+            } else if (typed && (op == 4 || op == 5)) {
+                auto right = scalar(st.pop());
+                st.push(constant(scalar(st.pop()).equals(right) == (op == 4)));
             } else {
                 int right = number(st.pop());
                 st.push(constant(binary(op, number(st.pop()), right)));
@@ -234,16 +292,30 @@ struct Machine {
         auto size = number(extended(in.field()));
         auto pad = number(extended(in.field()));
         in.end();
-        s.arrays.resize(id, size, pad);
+        session().arrays.resize(id, size, pad);
         ++trace.resizes;
     }
-    int invoke(Reader &in) {
+    Datum invoke(Reader &in) {
         in.expect(1);
         auto target = in.field();
         target.expect('R');
         Word ref = target.u16();
         target.end();
         auto count = in.byte();
+        if (typed) {
+            // Arguments can contain X Call expressions before the callee starts.
+            require(nesting < 8, "nested argument limit");
+            auto &script = typed->target(ref);
+            std::array<Datum, udf::maxArgs> values{};
+            require(count <= values.size(), "call argument limit");
+            ++nesting;
+            for (Word i = 0; i < count; ++i)
+                values[i] = scalar(extended(in.field()));
+            --nesting;
+            in.end();
+            return runTyped(typed->env, script, std::span(values).first(count), nesting,
+                            *remaining);
+        }
         std::array<double, 7> arguments{};
         require(count <= arguments.size(), "call argument limit");
         for (Word i = 0; i < count; ++i) {
@@ -252,17 +324,19 @@ struct Machine {
         }
         in.end();
         if (f.script.id == alcove) {
-            require(!trace.direction && count == 3 && ref == 2 && f.script.ref == s.pair.caller.id,
+            require(!trace.direction && count == 3 && ref == 2 &&
+                        f.script.ref == session().pair.caller.id,
                     "wrong sides reference");
             auto dir = integer(arguments[2]);
             require(dir != 0, "invalid sides direction");
             trace.direction = dir;
-            trace.sides = run(s.pair, {integer(arguments[0]), integer(arguments[1]), dir}, s.quest);
+            trace.sides = run(session().pair, {integer(arguments[0]), integer(arguments[1]), dir},
+                              session().quest);
             return trace.sides.value;
         }
-        require(s.runtime && nesting < 8, "unexpected nested call");
-        auto &base = s.runtime->scripts;
-        auto *ctx = s.runtime->rooms;
+        require(session().runtime && nesting < 8, "unexpected nested call");
+        auto &base = session().runtime->scripts;
+        auto *ctx = session().runtime->rooms;
         auto &script =
             ctx ? ctx->program.lookup(base, f.script.id, ref) : base.lookup(f.script.id, ref);
         if (f.script.id == generator::scheduler && script.id == generator::parent) {
@@ -271,9 +345,9 @@ struct Machine {
             require(d == 1 || d == 2 || d == 4 || d == 8, "unexpected tunnel direction");
             if (ctx)
                 ctx->moves.emplace_back(id, d);
-            s.runtime->route.push_back(static_cast<char>('0' + d));
+            session().runtime->route.push_back(static_cast<char>('0' + d));
         }
-        Machine child{s, ScriptFrame{script}, {}};
+        Machine child{context, ScriptFrame{script}, {}};
         child.nesting = nesting + 1;
         child.execute({script.code}, std::span(arguments).first(count));
         return child.trace.result;
@@ -286,30 +360,37 @@ struct Machine {
         require(type == (rooms::isFloat(f.script.id, id) ? 'f' : 's'), "bad numeric operand");
         return f.local(id);
     }
-    double command(Word op, Reader args) {
+    Datum command(Word op, Reader args) {
+        if (op == 0x1883)
+            return invoke(args);
+        if (typed) {
+            require(op == 0x1769, "unsupported function command");
+            args.expect(1);
+            auto value = scalar(extended(args.field()));
+            args.end();
+            return value.truth();
+        }
         double result;
         if (op == 0x1416 || op == 0x1417) {
-            require(s.runtime && s.runtime->rooms, "unexpected room math");
+            require(session().runtime && session().runtime->rooms, "unexpected room math");
             require(args.u16() == (op == 0x1416 ? 1u : 2u), "invalid math arity");
             double n = commandNumber(args);
             if (op == 0x1416)
                 result = std::abs(n);
             else {
                 double upper = commandNumber(args);
-                result = rangeDraw(n, upper, s.runtime->rooms->fraction(f.script.id));
+                result = rangeDraw(n, upper, session().runtime->rooms->fraction(f.script.id));
             }
         } else if (op == 0x1769) {
             args.expect(1);
             result = number(extended(args.field()));
         } else if (op == 0x1767) {
             args.expect(1);
-            result = s.arrays.packedSize(array(extended(args.field())));
-        } else if (op == 0x1883)
-            result = invoke(args);
-        else {
+            result = session().arrays.packedSize(array(extended(args.field())));
+        } else {
             require(op == 0x104d, "unsupported classic command");
-            if (s.runtime)
-                result = s.runtime->percent(f.script.id, trace.draws);
+            if (session().runtime)
+                result = session().runtime->percent(f.script.id, trace.draws);
             else {
                 require(!rolls.empty(), "missing percent input");
                 result = rolls.front();
@@ -321,9 +402,21 @@ struct Machine {
         args.end();
         return result;
     }
-    double expression(Reader &line) {
+    static Datum combine(Word op, Datum a, Datum b, Reader &in) {
+        if (a.isForm() || b.isForm()) {
+            if (op == '&' || op == '|') {
+                in.expect(op);
+                return op == '&' ? (a.truth() && b.truth()) : (a.truth() || b.truth());
+            }
+            require(op == '=' || op == '!', "unsupported form operator");
+            in.expect('=');
+            return a.equals(b) == (op == '=');
+        }
+        return classic(op, a.number(), b.number(), in);
+    }
+    Datum expression(Reader &line) {
         Reader in{line.take(line.u16())};
-        Stack<double> st;
+        Stack<Datum> st;
         while (in.more()) {
             in.expect(' ');
             auto op = in.tail.empty() ? 0 : in.tail.front();
@@ -334,50 +427,57 @@ struct Machine {
             in.byte();
             if (op == 's' || op == 'f') {
                 Word slot = in.u16();
-                require(rooms::isFloat(f.script.id, slot) == (op == 'f'), "wrong operand type");
-                st.push(f.local(slot));
-            } else if (op == 'r') {
+                require(isFloatToken(slot) == (op == 'f'), "wrong operand type");
+                st.push(local(slot));
+            } else if (op == 'Z' && typed)
+                st.push(typed->reference(in.u16()));
+            else if (op == 'r') {
                 require(in.u16() == questRef(), "wrong scalar quest");
                 in.expect('s');
                 auto id = in.u16();
-                require(!arraySlot(s, id), "not a scalar");
-                st.push(integer(s.host.read(id)));
+                require(!arraySlot(session(), id), "not a scalar");
+                st.push(integer(session().host.read(id)));
             } else if (op == 'X') {
                 auto cmd = in.u16();
                 st.push(command(cmd, {in.take(in.u16())}));
             } else if (op == '~')
-                st.push(-st.pop());
+                st.push(-st.pop().number());
             else {
                 auto right = st.pop();
-                st.push(classic(op, st.pop(), right, in));
+                st.push(combine(op, st.pop(), right, in));
             }
         }
-        auto n = st.finish();
-        require(std::isfinite(n), "nonfinite expression");
-        return n;
+        return st.finish();
     }
     void set(Reader &line) {
         auto op = line.byte();
         if (op == 's' || op == 'f') {
             auto slot = line.u16();
-            require(rooms::isFloat(f.script.id, slot) == (op == 'f'), "wrong Set target type");
-            auto n = expression(line);
-            f.local(slot) = op == 'f' ? n : localInteger(n);
+            require(isFloatToken(slot) == (op == 'f'), "wrong Set target type");
+            auto result = expression(line);
+            if (typed)
+                typed->write(slot, result, true);
+            else {
+                auto n = result.number();
+                f.local(slot) = op == 'f' ? n : localInteger(n);
+            }
             return;
         }
-        require((s.runtime || f.script.id == eventIds) && op == 'r' && line.u16() == questRef(),
+        require((session().runtime || f.script.id == eventIds) && op == 'r' &&
+                    line.u16() == questRef(),
                 "unexpected set destination");
         line.expect('s');
         Word slot = line.u16();
-        require(!arraySlot(s, slot) && (s.runtime || slot != 1819), "invalid scalar destination");
-        int n = integer(expression(line));
-        if (s.runtime && s.runtime->rooms && slot == 1483) {
+        require(!arraySlot(session(), slot) && (session().runtime || slot != 1819),
+                "invalid scalar destination");
+        int n = integer(expression(line).number());
+        if (session().runtime && session().runtime->rooms && slot == 1483) {
             require(n >= 0 && n < 30, "invalid digger count");
-            auto &peak = s.runtime->rooms->peak;
+            auto &peak = session().runtime->rooms->peak;
             peak = std::max(peak, n);
         }
-        s.host.write(slot, n);
-        require(s.host.read(slot) == n, "event code readback");
+        session().host.write(slot, n);
+        require(session().host.read(slot) == n, "event code readback");
     }
     // Branch lengths count statements, including nested branches. An endif
     // inside the skipped body is not a valid destination for its parent.
@@ -412,8 +512,8 @@ struct Machine {
     void loop(Loops &loops, Word op, Reader start, Reader &line, Reader &body, unsigned depth) {
         bool roomLoop = f.script.id == rooms::fit || f.script.id == rooms::create ||
                         f.script.id == rooms::actors || f.script.id == rooms::treasure;
-        require(s.runtime &&
-                    (f.script.id == generator::scheduler || (s.runtime->rooms && roomLoop)),
+        require(session().runtime &&
+                    (f.script.id == generator::scheduler || (session().runtime->rooms && roomLoop)),
                 "unexpected loop");
         auto offset = f.script.code.size() - body.tail.size();
         if (op == 0x176c) {
@@ -439,13 +539,13 @@ struct Machine {
 #ifdef OBSB_AUDIT
         audit::FrameTrace observed(f.script);
 #endif
-        if (s.runtime)
-            s.runtime->enter(f.script.id);
-        const bool block = f.script.id == initializer || f.script.id == eventIds ||
-                           f.script.id == generator::tiles;
+        if (context && context->runtime)
+            context->runtime->enter(f.script.id);
+        const bool block = !typed && (f.script.id == initializer || f.script.id == eventIds ||
+                                      f.script.id == generator::tiles);
         if (block)
             require(args.empty(), "fragment has no arguments");
-        else
+        else if (!typed)
             f.bind(body, args, rooms::isFloat);
         struct Branch {
             bool taken{}, fallback{};
@@ -457,9 +557,12 @@ struct Machine {
 #ifdef OBSB_AUDIT
             observed.visit(body);
 #endif
-            if (s.runtime) {
-                require(s.runtime->remaining != 0, "generator statement budget exhausted");
-                --s.runtime->remaining;
+            if (typed) {
+                require(*remaining, "function statement budget exhausted");
+                --*remaining;
+            } else if (session().runtime) {
+                require(session().runtime->remaining != 0, "generator statement budget exhausted");
+                --session().runtime->remaining;
             }
             auto start = body;
             auto op = body.u16();
@@ -473,7 +576,7 @@ struct Machine {
                 auto &b = branches[depth - 1];
                 b.fallback = op == 0x17;
                 auto jump = branchTarget(body, line.u16());
-                if (!b.taken && (b.fallback || expression(line)))
+                if (!b.taken && (b.fallback || expression(line).truth()))
                     b.taken = true;
                 else {
                     line.take(line.tail.size());
@@ -488,7 +591,11 @@ struct Machine {
                 invoke(line);
             } else if (op == 0x1884) {
                 line.expect(1);
-                trace.result = number(extended(line.field()));
+                auto value = extended(line.field());
+                if (typed)
+                    typed->result = scalar(value);
+                else
+                    trace.result = number(value);
             } else if (op == 0x15)
                 set(line);
             else if (op == 0x1765) {
@@ -526,7 +633,7 @@ Trace Session::execute(const Function &script, std::initializer_list<int> args,
                        std::initializer_list<int> rolls) {
     for (int value : args)
         integer(value);
-    Machine vm{*this, ScriptFrame{script}, rolls};
+    Machine vm{this, ScriptFrame{script}, rolls};
     std::array<double, 7> parameters{};
     require(args.size() <= parameters.size(), "argument limit");
     std::copy(args.begin(), args.end(), parameters.begin());
@@ -556,3 +663,10 @@ Program decode(Bytes raw, Bytes tunnel, Bytes events, const Pair &pair) {
             {alcove, pair.caller.id, 4, caller}};
 }
 } // namespace bridge::chain
+
+namespace bridge::udf {
+Datum call(const Environment &env, const Script &script, std::span<const Datum> args) {
+    Word budget = 10000;
+    return chain::Machine::runTyped(env, script, args, 0, budget);
+}
+} // namespace bridge::udf

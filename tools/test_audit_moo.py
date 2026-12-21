@@ -2,6 +2,9 @@
 
 import unittest
 from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import audit_moo
 from compatibility import Script, Visits, chain, pilot
@@ -17,7 +20,9 @@ class ReportTest(unittest.TestCase):
             46: Script(error="invalid body"),
         }
         visits = {chain.INIT: Visits(2, Counter({392: 2}))}
-        init, empty, bad = list(audit_moo.rows(items, visits, {}, False))
+        init, empty, bad = list(
+            audit_moo.rows(items, visits, {}, False, dict.fromkeys(items, False))
+        )
         self.assertEqual(init["vm"], "fragment")
         self.assertEqual(init["dispatches"], {392: 2})
         self.assertEqual(init["first_static_gap"], "opcode-1234@2")
@@ -33,23 +38,115 @@ class ReportTest(unittest.TestCase):
         scripts = {i: Script() for i in [pilot.SIDES, pilot.TILE, chain.ALCOVE]}
         visits = {i: Visits(2, Counter({16: 2})) for i in scripts}
         counts = {pilot.SIDES: 10, pilot.TILE: 20}
-        rows = list(audit_moo.rows(scripts, visits, counts, True))
+        bound = dict.fromkeys(scripts, True)
+        rows = list(audit_moo.rows(scripts, visits, counts, True, bound))
         self.assertEqual([r["classic_top_level_cases"] for r in rows], [10, 20, 0])
         self.assertTrue(all(r["vm"] == "full-body" for r in rows))
         self.assertTrue(
             all(
                 not r["classic_top_level_cases"]
-                for r in audit_moo.rows(scripts, visits, counts, False)
+                for r in audit_moo.rows(scripts, visits, counts, False, bound)
             )
         )
 
     def test_specialized_native_adapter_never_counts_as_vm_execution(self):
         items = {0x0151F5FB: Script(blocker="event-0@4")}
-        (plate,) = audit_moo.rows(items, {}, {}, False)
+        (plate,) = audit_moo.rows(items, {}, {}, False, {0x0151F5FB: False})
         self.assertEqual(plate["private_adapter"], "plate")
         self.assertEqual(plate["vm"], "skipped")
         self.assertEqual(plate["entries"], 0)
 
+    def test_ref_probes_require_exact_frame_and_statement_counts(self):
+        audit = audit_moo.audit
+        visits = {form: Visits(1) for form in audit.FULL | audit.FRAGMENTS.keys()}
+        scripts = {form: Script() for form in visits}
+        for form, sets in zip(
+            sorted(audit.REF_PROBES), (2, 3, 6, 3, 3, 3), strict=True
+        ):
+            entries = audit.REF_PROBES[form]
+            scripts[form].ops = {0: 0x1D, 4: 0x10, 20: 0x16, 55: 0x15, 68: 0x11}
+            visits[form] = Visits(
+                entries, Counter({20: entries, 55: sets, 68: entries})
+            )
+        ids = b"".join(form.to_bytes(4, "little") for form in scripts)
+        with (
+            patch.object(audit, "TOTAL", len(scripts)),
+            patch.object(
+                audit_moo, "ID_DIGEST", audit_moo.hashlib.sha256(ids).hexdigest()
+            ),
+        ):
+            audit_moo.check_coverage(scripts, visits)
+            for counts in [
+                {20: 16, 55: 16, 68: 16},
+                {20: 16, 55: 1, 68: 17},
+                {20: 16, 68: 16},
+                {20: 16, 55: 2, 68: 16, 99: 1},
+            ]:
+                visits[0x014404FF].counts = Counter(counts)
+                with self.subTest(counts=counts), self.assertRaises(ValueError):
+                    audit_moo.check_coverage(scripts, visits)
+            visits[0x014404FF].counts = Counter({20: 16, 55: 2, 68: 16})
+            visits[0x015FBB93].entries -= 1
+            with self.assertRaises(ValueError):
+                audit_moo.check_coverage(scripts, visits)
+
+    def test_binding_requires_one_matching_observation_for_every_form(self):
+        items = {10: Script(bindable=True, ref_parameters=(3,)), 20: Script()}
+        observed = audit_moo.check_bindings(items, ["10 1", "20 0"])
+        first, second = audit_moo.rows(items, {}, {}, False, observed)
+        self.assertTrue(first["host_bound"])
+        self.assertEqual(first["ref_parameter_slots"], (3,))
+        self.assertFalse(second["host_bound"])
+        self.assertEqual(first["vm"], "skipped")
+        self.assertEqual(first["entries"], 0)
+        for lines in [
+            ["10 1"],
+            ["10 1", "10 1"],
+            ["10 1", "20 0", "30 0"],
+            ["10 0", "20 0"],
+            ["10 1", "20 1"],
+            ["10 2", "20 0"],
+            ["10 1", "21 0"],
+            ["10 1 1", "20 0"],
+        ]:
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                audit_moo.check_bindings(items, lines)
+
     def test_full_real_suite_as_a_prerequisite(self):
         with self.assertRaises(ValueError):
             audit_moo.check_coverage({pilot.TILE: Script()}, {})
+
+    def test_require_complete_game_ref_evidence_if_present(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            self.assertFalse(audit_moo.game_refs(path, "nonce"))
+            with self.assertRaises(OSError):
+                audit_moo.game_refs(path, "nonce", required=True)
+            for name in ("refs.txt", "refs.bin"):
+                (path / name).touch()
+                with self.assertRaises(OSError):
+                    audit_moo.game_refs(path, "nonce")
+                (path / name).unlink()
+            (path / "refs.bin").touch()
+            with patch.object(
+                audit_moo.ref_fixture, "verify", return_value=38
+            ) as check:
+                self.assertTrue(audit_moo.game_refs(path, "nonce"))
+                check.assert_called_once_with(path, "nonce")
+                check.return_value = 37
+                with self.assertRaises(ValueError):
+                    audit_moo.game_refs(path, "nonce")
+
+    def test_host_or_old_evidence_never_counts_as_game_ref(self):
+        items = {0x015FBB93: Script(), pilot.TILE: Script()}
+        bound = dict.fromkeys(items, True)
+        counts = {pilot.TILE: 783}
+        for classic, refs, expected in [
+            (False, False, 0),
+            (True, False, 0),
+            (True, True, 3),
+        ]:
+            probe, tile = audit_moo.rows(items, {}, counts, classic, bound, refs)
+            self.assertEqual(probe["remastered_ref_cases"], expected)
+            self.assertEqual(probe["classic_top_level_cases"], 0)
+            self.assertEqual(tile["remastered_ref_cases"], 0)
