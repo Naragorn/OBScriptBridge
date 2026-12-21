@@ -7,7 +7,7 @@
 #include <fstream>
 
 extern "C" __declspec(dllexport) constinit OBSEPluginVersionData OBSEPlugin_Version{
-    1, 14, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
+    1, 15, "OBScriptBridge", "Naragorn", 0, 0, {0x12000690, 0}, 0, 0, 0, {}};
 
 namespace {
 namespace fs = std::filesystem;

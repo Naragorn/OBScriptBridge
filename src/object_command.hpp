@@ -3,7 +3,7 @@
 #include <algorithm>
 
 namespace bridge::udf {
-constexpr Word compareModelPath = 0x153b;
+constexpr Word compareModelPath = 0x153b, getItemCount = 0x102f;
 
 inline bool includes(std::string_view path, std::string_view needle) {
     if (needle.empty() || needle.size() > path.size())
@@ -25,8 +25,19 @@ inline Form objectArgument(Activation &frame, Reader &args) {
 
 // Qualified classic expressions supply the REFR through r[index]X. Extended
 // X commands carry the index inside X. The optional target takes precedence.
-inline bool objectCommand(Activation &frame, Word receiver, Word opcode, Reader args,
-                          bool extended = false) {
+inline int objectCommand(Activation &frame, Word receiver, Word opcode, Reader args,
+                         bool extended = false) {
+    if (opcode == getItemCount) {
+        require(receiver && args.u16() == 1, "expected inventory owner and one item");
+        args.expect('r');
+        auto index = args.u16();
+        frame.checkIndex(index);
+        args.end();
+        auto owner = frame.reference(receiver);
+        if (!owner.id() && !extended)
+            return 0;
+        return frame.env.itemCount(owner, frame.reference(index));
+    }
     require(opcode == compareModelPath, "unsupported object command");
     auto count = args.u16();
     require(count == 1 || count == 2, "model command arity");

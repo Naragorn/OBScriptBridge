@@ -1,6 +1,5 @@
 #pragma once
-#include "native_fields.hpp"
-#include "quest_native.hpp"
+#include "native_condition.hpp"
 #include <cmath>
 #include <limits>
 
@@ -9,20 +8,6 @@ namespace bridge::gate {
 class Reader {
     native::Lookup lookup;
     native::Condition getItemCount, getScriptVariable;
-
-    static native::Condition condition(std::uintptr_t base, Word opcode, const char *name,
-                                       Word parameters, Word offset) {
-        // Pinned Steam build and OBSE64 GameScript.h (CommandInfo, ConditionFunction).
-        const auto address = base + 0x08fba4a0 + (opcode - 0x1000) * 0x50;
-        const auto *command = reinterpret_cast<const void *>(address);
-        const auto handler = native::field<native::Condition>(command, 0x40);
-        require(native::field<Word>(command, 0x10) == opcode &&
-                    native::field<std::uint16_t>(command, 0x22) == parameters &&
-                    native::named(native::pointer(command, 0), name) &&
-                    reinterpret_cast<std::uintptr_t>(handler) == base + offset,
-                "unexpected gate condition");
-        return handler;
-    }
 
     void *form(Word id, Word type) const {
         require(id, "missing gate form ID");
@@ -92,9 +77,10 @@ class Reader {
 
     static Reader fromGame(std::uintptr_t base) {
         require(base, "missing gate executable");
-        const auto count = condition(base, 0x102f, "GetItemCount", 1, 0x068ca1d0);
-        const auto variable = condition(base, 0x1035, "GetScriptVariable", 2, 0x068cb120);
-        return Reader(reinterpret_cast<native::Lookup>(base + 0x066114b0), count, variable);
+        const auto count = native::itemCountForBuild(base);
+        const auto variable =
+            native::resolveCondition(base, 0x1035, "GetScriptVariable", 2, 0x068cb120);
+        return Reader(native::lookupForBuild(base), count, variable);
     }
 
     int count(Word keyBase) const {

@@ -1,6 +1,5 @@
 #pragma once
-#include "native_fields.hpp"
-#include "quest_native.hpp"
+#include "native_condition.hpp"
 #include <cmath>
 #include <limits>
 
@@ -17,20 +16,6 @@ struct State {
 class Reader {
     native::Lookup lookup;
     native::Condition getDisabled, getDead, getItemCount, isInCombat;
-
-    static native::Condition resolve(std::uintptr_t base, Word opcode, const char *name,
-                                     Word params, Word rva) {
-        // The pinned Steam command table and OBSE64 GameScript.h (CommandInfo).
-        const auto address = base + 0x08fba4a0 + (opcode - 0x1000) * 0x50;
-        const auto *entry = reinterpret_cast<const void *>(address);
-        const auto fn = native::field<native::Condition>(entry, 0x40);
-        require(native::field<Word>(entry, 0x10) == opcode &&
-                    native::field<std::uint16_t>(entry, 0x22) == params &&
-                    native::named(native::pointer(entry, 0), name) &&
-                    reinterpret_cast<std::uintptr_t>(fn) == base + rva,
-                "unexpected encounter condition");
-        return fn;
-    }
 
     // Both form tables (0x147B8B358 / 0x147D6B160) agree with OBSE64 GameForms.h.
     void *form(Word id, Word type) const {
@@ -91,11 +76,11 @@ class Reader {
         require(base, "missing encounter executable");
         // Wrappers at 0x146A0BA10, 0x146A0B850, 0x146A0CE05 and 0x146A0E7B0
         // pass the reference as the first argument and the result as the fourth.
-        return {reinterpret_cast<native::Lookup>(base + 0x066114b0),
-                resolve(base, 0x1023, "GetDisabled", 0, 0x068c8760),
-                resolve(base, 0x102e, "GetDead", 0, 0x068c8450),
-                resolve(base, 0x102f, "GetItemCount", 1, 0x068ca1d0),
-                resolve(base, 0x1121, "IsInCombat", 0, 0x068cc7e0)};
+        return {native::lookupForBuild(base),
+                native::resolveCondition(base, 0x1023, "GetDisabled", 0, 0x068c8760),
+                native::resolveCondition(base, 0x102e, "GetDead", 0, 0x068c8450),
+                native::itemCountForBuild(base),
+                native::resolveCondition(base, 0x1121, "IsInCombat", 0, 0x068cc7e0)};
     }
 
     int count(Word actorId, Word itemId) const {

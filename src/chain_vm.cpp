@@ -180,7 +180,7 @@ struct Machine {
         auto op = in.u16();
         auto args = in.field();
         if (typed && (receiver || op == udf::compareModelPath))
-            return constant(udf::objectCommand(*typed, receiver, op, args, true));
+            return {Kind::direct, 0, 0, udf::objectCommand(*typed, receiver, op, args, true)};
         require(!receiver, "unexpected command reference");
         if (typed) {
             require(op == 0x1883, "unsupported function expression command");
@@ -490,14 +490,28 @@ struct Machine {
         session().host.write(slot, n);
         require(session().host.read(slot) == n, "event code readback");
     }
+    struct Statement {
+        Word receiver, opcode;
+        Reader args;
+    };
+    Statement statement(Reader &body) const {
+        Word receiver = 0, op = body.u16();
+        if (op == 0x1c) {
+            require(typed, "unexpected reference prefix");
+            receiver = body.u16();
+            typed->checkIndex(receiver);
+            op = body.u16();
+            require(op >= 0x1000, "expected command after reference prefix");
+        }
+        return {receiver, op, {body.take(body.u16())}};
+    }
     // Branch lengths count statements, including nested branches. An endif
     // inside the skipped body is not a valid destination for its parent.
-    static Reader branchTarget(Reader body, Word count) {
+    Reader branchTarget(Reader body, Word count) const {
         unsigned depth = 0;
         while (count--) {
-            auto op = body.u16();
+            auto op = statement(body).opcode;
             require(op != 0x11, "branch crosses function end");
-            body.take(body.u16());
             if (op == 0x16)
                 ++depth;
             else if (op >= 0x17 && op <= 0x19) {
@@ -565,8 +579,17 @@ struct Machine {
         unsigned depth = 0;
         Loops loops;
         while (body.more()) {
+            auto start = body;
+            auto [receiver, op, line] = statement(body);
+            // Stop before an unsupported effect. It must not be counted as dispatched.
+            if (receiver ||
+                (typed && op >= 0x1000 && op != 0x1883 && op != 0x1884 && op != 0x1765)) {
+                auto pos = static_cast<Word>(f.script.code.size() - start.tail.size());
+                auto owner = receiver ? typed->reference(receiver).id() : 0;
+                throw udf::PendingCommand(f.script.id, pos, op, owner);
+            }
 #ifdef OBSB_AUDIT
-            observed.visit(body);
+            observed.visit(start);
 #endif
             if (typed) {
                 require(*remaining, "function statement budget exhausted");
@@ -575,9 +598,6 @@ struct Machine {
                 require(session().runtime->remaining != 0, "generator statement budget exhausted");
                 --session().runtime->remaining;
             }
-            auto start = body;
-            auto op = body.u16();
-            Reader line{body.take(body.u16())};
             if (op == 0x16 || op == 0x17 || op == 0x18) {
                 if (op == 0x16) {
                     require(depth < branches.size(), "branch depth exceeded");

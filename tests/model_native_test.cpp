@@ -1,6 +1,7 @@
-#include "model_native.hpp"
+#include "inventory_native.hpp"
 #include <cassert>
 #include <cstring>
+#include <limits>
 using namespace bridge;
 namespace {
 constexpr Word prefix = 0x81000000, quest = prefix | 0xed3, receiver = prefix | 0xf60,
@@ -36,8 +37,10 @@ void *lookup(Word id) {
     if (id == state->missing)
         return nullptr;
     switch (id) {
+    case prefix | 0xf80:
     case receiver:
         return state->ref.ptr();
+    case prefix | 0xf90:
     case base:
         return state->object.ptr();
     case key:
@@ -56,8 +59,55 @@ template <class F> void reject(F attempt) {
     }
     throw Error("unsafe model binding");
 }
+constexpr Word bag = prefix | 0xf80, chest = prefix | 0xf90;
+unsigned calls = 0;
+double amount = 4;
+bool success = true;
+bool query(void *owner, void *target, void *unused, double *out) {
+    ++calls;
+    assert(owner == state->ref.ptr() && target == state->item.ptr() && !unused && out);
+    *out = amount;
+    return success;
+}
+void inventory() {
+    State valid;
+    state = &valid;
+    valid.ref.put(0x10, bag);
+    valid.object.put(0x10, chest);
+    valid.object.put(8, std::uint8_t{0x17});
+    auto read = [] { return native::readKeyCount(lookup, query, quest, bag, key); };
+    assert(read() == 4 && calls == 1);
+    amount = 0;
+    assert(read() == 0 && calls == 2);
+    for (double n : {-1., 0.5, 2147483648., std::numeric_limits<double>::quiet_NaN(),
+                     std::numeric_limits<double>::infinity()}) {
+        amount = n;
+        reject(read);
+    }
+    amount = 1;
+    success = false;
+    reject(read);
+    success = true;
+    auto previous = calls;
+    for (Word id : {bag, chest, cell, key}) {
+        valid.missing = id;
+        reject(read);
+    }
+    valid.missing = 0;
+    reject([] { native::readKeyCount(lookup, nullptr, quest, bag, key); });
+    reject([] { native::readKeyCount(lookup, query, quest, bag ^ 0x1000000, key); });
+    reject([] { native::readKeyCount(lookup, query, quest, bag, key ^ 0x1000000); });
+    reject([] { native::readKeyCount(lookup, query, quest, 0x14, key); });
+    valid.object.put(8, std::uint8_t{0x12});
+    reject(read);
+    valid.object.put(8, std::uint8_t{0x17});
+    valid.item.put(8, std::uint8_t{0x28});
+    reject(read);
+    assert(calls == previous);
+}
 } // namespace
 int main() {
+    inventory();
     State valid;
     state = &valid;
     auto read = [] {

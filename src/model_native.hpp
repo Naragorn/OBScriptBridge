@@ -4,24 +4,32 @@
 #include "udf.hpp"
 
 namespace bridge::native {
-// Read-only, synchronous DataLoaded probe on the verified Steam build.
-// The returned view borrows the ACTI path for the current comparison only.
-inline udf::Model readModel(Lookup lookup, Word owner, Word placed, Word expectedBase) {
+// A transient view of a persistent reference in the private probe cell.
+struct Placement {
+    void *ref, *base;
+};
+inline Placement placement(Lookup lookup, Word owner, Word placed, Word expectedBase, Word type) {
     auto prefix = owner & 0xff000000;
     require(lookup && prefix && prefix != 0xff000000 && owner == (prefix | 0xed3) &&
                 (placed >> 24) == (owner >> 24) && (expectedBase >> 24) == (owner >> 24),
-            "invalid model owner");
+            "invalid placement owner");
     auto *ref = lookup(placed);
     auto *base = lookup(expectedBase);
     auto *cell = lookup(0x302f4);
     checkForm(ref, placed, 0x31);
-    checkForm(base, expectedBase, 0x12);
+    checkForm(base, expectedBase, type);
     checkForm(cell, 0x302f4, 0x30);
     constexpr Word mask = 0x400 | 0x20 | 0x800 | 0x1000 | 0x4000;
     require(field<unsigned char>(ref, 0x131) == prefix >> 24 &&
                 (field<Word>(ref, 0xc) & mask) == 0x400 && pointer(ref, 0x80) == cell &&
                 pointer(ref, 0x50) == base,
-            "wrong placed model binding");
+            "wrong placed object binding");
+    return {ref, base};
+}
+// Read-only, synchronous DataLoaded probe on the verified Steam build.
+// The returned view borrows the ACTI path for the current comparison only.
+inline udf::Model readModel(Lookup lookup, Word owner, Word placed, Word expectedBase) {
+    auto *base = placement(lookup, owner, placed, expectedBase, 0x12).base;
     // ACTI ctor 0x14693C116/148 + its RTTI TESModel subobject at +0x60.
     // 0x1467D5DCC/E4 and OBSE64 GameForms.h / GameTypes.h agree on
     // TESModel::nifPath (+8) and the BSStringT length at +8.

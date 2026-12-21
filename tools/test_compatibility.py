@@ -108,7 +108,7 @@ class CompatibilityTest(unittest.TestCase):
 
     def test_standalone_probe_is_not_a_bound_call_target(self):
         call = line(0x1883, b"\x01\x05\x00R\x01\x00\x00")
-        for target in (0x015FBB93, 0x01517A98):
+        for target in (0x015FBB93, 0x01517A98, 0x01521173):
             with self.subTest(target=target):
                 self.assertIn(target, audit.FULL)
                 script = audit.parse(

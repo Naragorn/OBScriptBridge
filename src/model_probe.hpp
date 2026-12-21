@@ -50,16 +50,23 @@ class Source final : public udf::ObjectSource {
     }
 };
 
-inline Word select(const udf::Script &script, Word quest, native::Lookup lookup, Word index,
-                   std::ostream &out) {
+template <std::size_t N = 5> inline std::array<udf::Mapping, N> bindings(Word quest, Word index) {
+    static_assert(N >= 5);
     constexpr Word sourceKeys[]{0x0151517c, 0x0151517d, 0x0151517e, 0x0151517b};
     auto prefix = quest & 0xff000000;
     auto id = 0xf60 + index;
     auto first = prefix | 0xf40;
-    std::array<udf::Mapping, 5> links{};
+    std::array<udf::Mapping, N> links{};
     for (Word i = 0; i < 4; ++i)
         links[i] = {sourceKeys[i], first + i};
     links[4] = {0x01000000 | id, prefix | id};
+    return links;
+}
+
+inline Word select(const udf::Script &script, Word quest, native::Lookup lookup, Word index,
+                   std::ostream &out) {
+    auto links = bindings(quest, index);
+    auto first = links[0].loaded;
     Source source(quest, lookup);
     udf::Environment env(links, {}, &source);
     auto receiver = env.resolve(links[4].source);

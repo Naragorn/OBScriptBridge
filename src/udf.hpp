@@ -87,17 +87,37 @@ struct ObjectSource {
     ~ObjectSource() = default;
 };
 
+// Owns no game pointers. The source must validate both kinds of form before
+// querying inventory. A failed lookup must never be reported as an empty stack.
+struct InventorySource {
+    virtual int itemCount(Word container, Word item) const = 0;
+
+  protected:
+    ~InventorySource() = default;
+};
+
+// Carries only value identities. A caller can distinguish reaching the next
+// unsupported statement from a completed function or a decoding error.
+struct PendingCommand final : Error {
+    Word script, offset, opcode, receiver;
+    PendingCommand(Word id, Word pos, Word op, Word owner)
+        : Error("unsupported reference statement"), script(id), offset(pos), opcode(op),
+          receiver(owner) {}
+};
+
 class Environment {
     static inline std::atomic<std::uint64_t> next{1};
     const std::uint64_t epoch = next.fetch_add(1, std::memory_order_relaxed);
     std::map<Word, Word> loaded;
     std::map<Word, Script> functions;
     const ObjectSource *objects;
+    const InventorySource *inventory;
 
   public:
     explicit Environment(std::span<const Mapping> forms, std::span<const Script> scripts = {},
-                         const ObjectSource *source = nullptr)
-        : objects(source) {
+                         const ObjectSource *source = nullptr,
+                         const InventorySource *items = nullptr)
+        : objects(source), inventory(items) {
         require(epoch != 0, "invalid reference generation");
         std::set<Word> unique;
         for (auto [source, id] : forms)
@@ -116,6 +136,14 @@ class Environment {
         return Form(epoch, it->second);
     }
     void check(Form v) const { require(!v.id() || v.epoch == epoch, "stale reference"); }
+    int itemCount(Form receiver, Form item) const {
+        check(receiver);
+        check(item);
+        require(inventory && receiver.id() && item.id(), "missing inventory binding");
+        auto count = inventory->itemCount(receiver.id(), item.id());
+        require(count >= 0, "negative inventory count");
+        return count;
+    }
     Model model(Form target) const {
         check(target);
         require(objects && target.id(), "no object binding");
@@ -190,6 +218,7 @@ class Activation {
                 t == Type::integer ? chain::localInteger(classicSet ? n : std::floor(n)) : n;
         }
     }
+    void checkIndex(Word index) const { link(index); }
     Form reference(Word index) {
         auto entry = link(index);
         return entry.variable ? read(entry.value).form() : env.resolve(entry.value);

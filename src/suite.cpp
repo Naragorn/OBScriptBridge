@@ -2,8 +2,8 @@
 #include "chain.hpp"
 #include "fixture.hpp"
 #include "generator.hpp"
+#include "inventory_probe.hpp"
 #include "live.hpp"
-#include "model_probe.hpp"
 #include "ref_fixture.hpp"
 #include "rooms.hpp"
 #include "world_generation.hpp"
@@ -102,6 +102,10 @@ void checkRefs(const fs::path &root, const std::string &id, Word pid, const Pair
 }
 void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlots &slots) {
     auto input = root / "model.bin", proof = root / "model.txt";
+    auto items = root / "inventory.bin", results = root / "inventory.txt";
+    const bool inventory = fs::exists(items);
+    require(!fs::exists(results), "previous inventory trace");
+    require(!inventory || fs::exists(input), "missing model probe");
     require(!fs::exists(proof), "previous model trace");
     if (!fs::exists(input))
         return;
@@ -109,16 +113,33 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     auto raw = read(input, 300);
     require(digest(raw) == "2a9c1e2f64b16ce2ae1a985b72926de6d4d314c582c80323934b5e836458a3df",
             "unexpected key selector bytecode");
+    std::vector<std::uint8_t> opener;
+    if (inventory) {
+        opener = read(items, 498);
+        require(digest(opener) ==
+                    "0ef55132709d1591e4a4af0480f259ef91460a852bdf15c3d2863427da03b61d",
+                "unexpected keyhole bytecode");
+    }
     native::Lookup lookup = nullptr;
+    native::Condition count = nullptr;
 #ifdef _WIN32
     auto content = root;
     for (int i = 0; i < 5; ++i)
         content = content.parent_path();
     auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
-    require(pid && hashFile(esp, 10377) ==
-                       "923f8dea8c5ef4723645b2dc1929ed5b5aa4f789131a64948bfa45ee38edc606",
-            "unexpected model overlay");
-    lookup = native::lookupForBuild(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
+    auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    require(pid, "missing game process");
+    if (inventory) {
+        require(hashFile(esp, 11533) ==
+                    "61b64a6f3b198f2cc173199f29e40587e5af66fbe592df40219e625b6792a26a",
+                "unexpected inventory overlay");
+        count = native::itemCountForBuild(base);
+    } else {
+        require(hashFile(esp, 10377) ==
+                    "923f8dea8c5ef4723645b2dc1929ed5b5aa4f789131a64948bfa45ee38edc606",
+                "unexpected model overlay");
+    }
+    lookup = native::lookupForBuild(base);
 #else
     require(!pid, "host cannot claim native model evidence");
 #endif
@@ -129,6 +150,13 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
         << (lookup ? " native\n" : " host\n");
     probe::selection::exercise(raw, slots.id(), lookup, out);
     out.close();
+    if (inventory) {
+        out.open(results, std::ios::binary);
+        out << "INVENTORY15 " << id << ' ' << pid << ' ' << slots.id()
+            << (count ? " native\n" : " host\n");
+        probe::inventory::exercise(raw, opener, {slots.id(), lookup, count}, out);
+        out.close();
+    }
 }
 void checkChain(const fs::path &root, const std::string &id, Word pid, const Pair &pair,
                 QuestSlots &slots, world::Inputs *inputs) {

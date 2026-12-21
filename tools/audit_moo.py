@@ -14,6 +14,7 @@ import compare_live
 import compatibility as audit
 import encounter_rules
 import generator_fixture as generator
+import inventory_fixture
 import keyhole_script
 import model_fixture
 import pilot_fixture as pilot
@@ -60,12 +61,19 @@ def check_coverage(scripts, visits):
             raise ValueError(f"Unexpected Ref statement counts for {form:08X}")
     selector = visits[audit.GET_KEY]
     # All branch headers dispatch, even if a prior match skipped the expression.
-    cases = len(model_fixture.SELECTION)
+    # Each key is selected ten more times across the two inventory sweeps.
+    cases = len(model_fixture.SELECTION) + inventory_fixture.CASES
     hits = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), cases)
     for key, offset in enumerate((57, 109, 159, 178)):
-        hits[offset] = model_fixture.SELECTION.count(key)
+        hits[offset] = model_fixture.SELECTION.count(key) + 10
     if selector.entries != cases or dict(selector.counts) != hits:
         raise ValueError("Unexpected key selector dispatch counts")
+    # Five containers x four keys x two sweeps. Only the 32 misses reach
+    # SetFunctionValue and End. The other eight stop before offset 198.
+    opener = visits[audit.OPEN]
+    expected = {26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32}
+    if opener.entries != inventory_fixture.CASES or dict(opener.counts) != expected:
+        raise ValueError("Unexpected inventory dispatch counts")
 
 
 def check_bindings(scripts, lines):
@@ -99,7 +107,21 @@ def game_model(game, nonce, required=False):
     return True
 
 
-def rows(scripts, visits, counts, classic, bound, refs=False, model=False):
+def game_inventory(game, nonce, required=False):
+    if not required and not any(
+        (game / name).exists() for name in ("inventory.bin", "inventory.txt")
+    ):
+        return False
+    if inventory_fixture.verify(game, nonce) != inventory_fixture.CASES:
+        raise ValueError("Incomplete Remastered inventory evidence")
+    return True
+
+
+def rows(
+    scripts, visits, counts, classic, bound, refs=False, model=False, *, inventory=False
+):
+    if inventory and not model:
+        raise ValueError("Inventory evidence requires the same game's model checks")
     if model and not (refs and classic):
         raise ValueError(
             "Model evidence requires the same game's Ref and classic checks"
@@ -112,7 +134,7 @@ def rows(scripts, visits, counts, classic, bound, refs=False, model=False):
         gap = script.blocker
         if status == "full-body" and gap == "missing-invocation-context":
             gap = ""
-        yield {
+        row = {
             "form": f"{form:08X}",
             "editor_id": script.name,
             "bytes": len(script.code),
@@ -135,7 +157,15 @@ def rows(scripts, visits, counts, classic, bound, refs=False, model=False):
             "remastered_model_cases": (
                 len(model_fixture.SELECTION) if model and form == audit.GET_KEY else 0
             ),
+            "remastered_inventory_cases": (
+                inventory_fixture.CASES if inventory and form == audit.OPEN else 0
+            ),
         }
+        if form == audit.OPEN:
+            completed = stats.counts[358]
+            row["host_inventory_completed"] = completed
+            row["host_inventory_stopped_before_remove"] = stats.entries - completed
+        yield row
 
 
 def exercise(data, scripts, host, work):
@@ -156,13 +186,17 @@ def exercise(data, scripts, host, work):
             "model.bin": ref_fixture.binding_inputs(
                 {audit.GET_KEY: scripts[audit.GET_KEY]}
             ),
+            "inventory.bin": ref_fixture.binding_inputs(
+                {audit.OPEN: scripts[audit.OPEN]}
+            ),
         },
     )
     trace = subprocess.run(
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    model_fixture.verify(work, nonce, host=True)
+    if inventory_fixture.verify(work, nonce, host=True) != inventory_fixture.CASES:
+        raise ValueError("Incomplete host inventory evidence")
     return trace.stdout.splitlines()
 
 
@@ -199,14 +233,27 @@ def run(args):
         counts = {}
         refs = False
         model = False
+        inventory = False
         if args.game:
             counts = validate_game(
                 work, args.game, args.nonce, args.classic, args.classic_pid
             )
-            model = game_model(args.game, args.nonce, args.require_model)
-            # The model verifier checks the complete Ref capture with the same nonce.
+            # Each later verifier checks all preceding probes with the same nonce.
+            inventory = game_inventory(args.game, args.nonce, args.require_inventory)
+            model = inventory or game_model(args.game, args.nonce, args.require_model)
             refs = model or game_refs(args.game, args.nonce, args.require_refs)
-    report = list(rows(scripts, visited, counts, bool(args.game), bound, refs, model))
+    report = list(
+        rows(
+            scripts,
+            visited,
+            counts,
+            bool(args.game),
+            bound,
+            refs,
+            model,
+            inventory=inventory,
+        )
+    )
     if len(report) != audit.TOTAL:
         raise ValueError("Incomplete report")
     summary = {
@@ -226,6 +273,9 @@ def run(args):
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
         "remastered_model_cases": sum(r["remastered_model_cases"] for r in report),
+        "remastered_inventory_cases": sum(
+            r["remastered_inventory_cases"] for r in report
+        ),
         "first_static_gaps": dict(
             Counter(
                 r["first_static_gap"].split("@")[0]
@@ -261,11 +311,18 @@ def main():
         action="store_true",
         help="Require Phase 14 game evidence including Ref probes",
     )
+    parser.add_argument(
+        "--require-inventory",
+        action="store_true",
+        help="Require Phase 15 game evidence including model and Ref probes",
+    )
     args = parser.parse_args()
     if args.require_refs and not args.game:
         parser.error("--require-refs needs game evidence")
     if args.require_model and not args.game:
         parser.error("--require-model needs game evidence")
+    if args.require_inventory and not args.game:
+        parser.error("--require-inventory needs game evidence")
     evidence = (args.game, args.nonce, args.classic, args.classic_pid)
     if any(v is not None for v in evidence) and not all(evidence):
         parser.error("Provide all four comparison options or none")

@@ -13,7 +13,7 @@ import chain_fixture as chain
 import generator_fixture as generator
 import pilot_fixture as pilot
 import rooms_fixture as rooms
-from keyhole_script import GET_KEY
+from keyhole_script import GET_KEY, OPEN
 
 TOTAL = 1899
 MAX_PARAMETERS = 10
@@ -60,7 +60,8 @@ REF_PROBES = {
     0x015EF510: 3,
     0x015FBB93: 3,
 }
-FULL = BOUND_TARGETS | REF_PROBES.keys() | {GET_KEY}
+# Whole bodies entered, including Open's deliberate stop before RemoveItem.
+FULL = BOUND_TARGETS | REF_PROBES.keys() | {GET_KEY, OPEN}
 
 
 @dataclass

@@ -9,6 +9,9 @@ from unittest.mock import patch
 import audit_moo
 from compatibility import Script, Visits, chain, pilot
 
+OPEN = 0x01521173
+INVENTORY_HITS = {26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32}
+
 
 class ReportTest(unittest.TestCase):
     def test_fragment_and_empty_body(self):
@@ -69,20 +72,10 @@ class ReportTest(unittest.TestCase):
                 entries, Counter({20: entries, 55: sets, 68: entries})
             )
         key = audit.GET_KEY
-        expected = {
-            20: 8,
-            57: 2,
-            70: 8,
-            109: 3,
-            122: 8,
-            159: 1,
-            172: 8,
-            178: 2,
-            191: 8,
-            195: 8,
-            208: 8,
-        }
-        visits[key] = Visits(8, Counter(expected))
+        expected = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), 48)
+        expected.update({57: 12, 109: 13, 159: 11, 178: 12})
+        visits[key] = Visits(48, Counter(expected))
+        visits[OPEN] = Visits(40, Counter(INVENTORY_HITS))
         ids = b"".join(form.to_bytes(4, "little") for form in scripts)
         with (
             patch.object(audit, "TOTAL", len(scripts)),
@@ -92,10 +85,10 @@ class ReportTest(unittest.TestCase):
         ):
             audit_moo.check_coverage(scripts, visits)
             for entries, hits in [
-                (7, expected),
-                (8, {**expected, 57: 3, 109: 2}),
-                (8, {**expected, 70: 6}),
-                (8, {**expected, 209: 1}),
+                (47, expected),
+                (48, {**expected, 57: 13, 109: 12}),
+                (48, {**expected, 70: 46}),
+                (48, {**expected, 209: 1}),
             ]:
                 visits[key] = Visits(entries, Counter(hits))
                 with (
@@ -103,7 +96,21 @@ class ReportTest(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     audit_moo.check_coverage(scripts, visits)
-            visits[key] = Visits(8, Counter(expected))
+            visits[key] = Visits(48, Counter(expected))
+            for entries, hits in [
+                (39, INVENTORY_HITS),
+                (40, {**INVENTORY_HITS, 345: 40, 358: 40}),
+                (40, {**INVENTORY_HITS, 198: 8}),
+                (40, {**INVENTORY_HITS, 202: 8}),
+                (40, {**INVENTORY_HITS, 91: 8}),
+            ]:
+                visits[OPEN] = Visits(entries, Counter(hits))
+                with (
+                    self.subTest(entries=entries, hits=hits),
+                    self.assertRaises(ValueError),
+                ):
+                    audit_moo.check_coverage(scripts, visits)
+            visits[OPEN] = Visits(40, Counter(INVENTORY_HITS))
             for counts in [
                 {20: 16, 55: 16, 68: 16},
                 {20: 16, 55: 1, 68: 17},
@@ -226,3 +233,61 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(probe["remastered_ref_cases"], 3 if refs else 0)
         with self.assertRaises(ValueError):
             list(audit_moo.rows(items, visits, {}, True, bound, False, True))
+
+    def test_inventory_evidence_is_optional_only_if_absent(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            self.assertFalse(audit_moo.game_inventory(path, "nonce"))
+            with self.assertRaises(OSError):
+                audit_moo.game_inventory(path, "nonce", required=True)
+            for name in ("inventory.txt", "inventory.bin"):
+                (path / name).touch()
+                with self.assertRaises(OSError):
+                    audit_moo.game_inventory(path, "nonce")
+                (path / name).unlink()
+            (path / "inventory.txt").touch()
+            with patch.object(
+                audit_moo.inventory_fixture, "verify", return_value=40
+            ) as check:
+                self.assertTrue(audit_moo.game_inventory(path, "nonce"))
+                check.assert_called_once_with(path, "nonce")
+                check.return_value = 39
+                with self.assertRaises(ValueError):
+                    audit_moo.game_inventory(path, "nonce")
+
+    def test_inventory_entries_completion_and_game_cases_are_separate(self):
+        key = 0x01517A98
+        items = {OPEN: Script(blocker="opcode-160E@91"), key: Script()}
+        bound = dict.fromkeys(items, True)
+        visits = {OPEN: Visits(40, Counter(INVENTORY_HITS)), key: Visits(48)}
+        for model, inventory in [(False, False), (True, False), (True, True)]:
+            opener, selector = audit_moo.rows(
+                items,
+                visits,
+                {},
+                model,
+                bound,
+                refs=model,
+                model=model,
+                inventory=inventory,
+            )
+            self.assertEqual(opener["vm"], "full-body")
+            self.assertEqual(opener["entries"], 40)
+            self.assertEqual(opener["host_inventory_completed"], 32)
+            self.assertEqual(opener["host_inventory_stopped_before_remove"], 8)
+            self.assertEqual(opener["first_static_gap"], "opcode-160E@91")
+            self.assertEqual(opener["private_adapter"], "unlock")
+            self.assertEqual(
+                opener["remastered_inventory_cases"], 40 if inventory else 0
+            )
+            self.assertEqual(opener["remastered_model_cases"], 0)
+            self.assertEqual(selector["remastered_inventory_cases"], 0)
+            self.assertEqual(selector["remastered_model_cases"], 8 if model else 0)
+            self.assertNotIn("host_inventory_completed", selector)
+            self.assertNotIn("host_inventory_stopped_before_remove", selector)
+        with self.assertRaises(ValueError):
+            list(
+                audit_moo.rows(
+                    items, visits, {}, True, bound, refs=True, inventory=True
+                )
+            )

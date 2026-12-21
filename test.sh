@@ -79,7 +79,12 @@ python3 tests/chain_walks.py "$work/walks" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp "${objects[@]}" -lcrypto -o "$work/host"
 python3 tools/ref_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/model_fixture.py --esp "$esp" --out "$expanded"
+python3 tools/inventory_fixture.py --esp "$esp" --out "$expanded"
+"${CXX:-clang++}" "${flags[@]}" tests/inventory_test.cpp "${objects[@]}" -o "$work/inventory"
+"$work/inventory" "$expanded/inventory.bin"
 if (( $# == 2 )); then
+    python3 tools/inventory_overlay.py --esp "$esp" --altar "$altar" --out "$work/inventory-overlay"
+    echo "61b64a6f3b198f2cc173199f29e40587e5af66fbe592df40219e625b6792a26a  $work/inventory-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/model_overlay.py --esp "$esp" --altar "$altar" --out "$work/model-overlay"
     echo "923f8dea8c5ef4723645b2dc1929ed5b5aa4f789131a64948bfa45ee38edc606  $work/model-overlay/OBScriptBridge.esp" | sha256sum --check
 fi
@@ -92,7 +97,7 @@ for variant in base expanded; do
     grep -Fxq 'restored 0 0' "$root/quest.txt"
     grep -Fxq 'PASS 12' "$root/quest.txt"
     if [[ $variant == expanded ]]; then
-        python3 tools/model_fixture.py --verify "$root" --nonce "$nonce" --host
+        python3 tools/inventory_fixture.py --verify "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
         python3 tools/verify_rooms.py "$root" --nonce "$nonce" --host
         grep -Fxq 'PASS 20' "$root/generator.txt"
@@ -104,12 +109,19 @@ for variant in base expanded; do
         exit 1
     fi
 done
-for name in ref-corrupt ref-stale model-corrupt model-stale model-missing-refs; do
+for name in ref-corrupt ref-stale model-corrupt model-stale model-missing-refs \
+            inventory-corrupt inventory-stale inventory-missing-model; do
     root="$work/$name"
     mkdir "$root"
     cp "$expanded/"{pair.bin,cases.bin,nonce.txt} "$root/"
     probe=refs
-    if [[ $name == model-* ]]; then
+    if [[ $name == inventory-* ]]; then
+        probe=inventory
+        cp "$expanded/inventory.bin" "$root/"
+        if [[ $name != inventory-missing-model ]]; then
+            cp "$expanded/model.bin" "$root/"
+        fi
+    elif [[ $name == model-* ]]; then
         probe=model
         cp "$expanded/model.bin" "$root/"
     fi
