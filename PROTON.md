@@ -111,6 +111,9 @@ For [Phase 14](PHASE14.md#reproduce), replace the quest generator below
 with the model overlay generator and stage all five extra bytecode
 packages. Stop after DataLoaded. These references have no Unreal actor
 mappings. Do not start a game or load a save with that overlay.
+[Phase 15](PHASE15.md#reproduce) uses two isolated profiles. Close
+the inventory overlay at DataLoaded. Only the separate player overlay
+supports the copied-save trial.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 
