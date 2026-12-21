@@ -192,13 +192,31 @@ class CompatibilityTest(unittest.TestCase):
 
     def test_standalone_probe_is_not_a_bound_call_target(self):
         call = line(0x1883, b"\x01\x05\x00R\x01\x00\x00")
-        for target in (0x015FBB93, 0x01517A98, 0x01521173):
+        for target in (0x015FBB93, 0x01517A98, 0x01521173, 0x0151A3B5):
             with self.subTest(target=target):
                 self.assertIn(target, audit.FULL)
                 script = audit.parse(
                     record(function(call), [(b"SCRO", struct.pack("<I", target))])
                 )
                 self.assertEqual(script.blocker, f"unbound-call-{target:08X}@17")
+
+    def test_search_breaks_are_specific_to_the_two_bound_loops(self):
+        def gap(form=0x0151A3B5, first=260, second=348, data=b""):
+            code = function(
+                line(0x1765, bytes(first - 21)),
+                line(0x176E),
+                line(0x1765, bytes(second - first - 8)),
+                line(0x176E, data),
+            )
+            return audit.collect([("SCPT", form, record(code))], expected=1)[
+                form
+            ].blocker
+
+        self.assertEqual(gap(), "missing-invocation-context")
+        self.assertEqual(gap(form=10), "opcode-176E@260")
+        self.assertEqual(gap(first=262), "opcode-176E@262")
+        self.assertEqual(gap(second=351), "opcode-176E@351")
+        self.assertEqual(gap(data=b"x"), "opcode-176E@348")
 
     def test_bad_envelope(self):
         good = function(line(0x1E))

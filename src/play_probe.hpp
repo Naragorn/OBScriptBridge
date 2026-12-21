@@ -1,23 +1,24 @@
 #pragma once
 #include "effect_probe.hpp"
+#include "search_probe.hpp"
 
 namespace bridge::probe::play {
 constexpr Word getGate = 0x0151a3b5;
 constexpr effects::Counts inventory[]{{0, 0, 0}, {0, 1, 0}, {1, 1, 0}};
 
-// The private cell has two gates with the same base. Follow only the
-// validated enable parent of the active keyhole. The general MOO world
-// search and optional XP integration are outside this fixture.
+// The private cell has two gates with the same base. The legacy trial uses
+// the parent directly. With a search binding it is only a safety check.
 template <class Backend> class Scene final : public udf::World {
     Backend &game;
     const effects::Trial<Backend> &trial;
     Word quest, prefix;
     bool linked{};
+    GateFinder *finder;
 
   public:
     Word plays{};
-    Scene(Backend &backend, const effects::Trial<Backend> &checks, Word id)
-        : game(backend), trial(checks), quest(id), prefix(id & 0xff000000) {}
+    Scene(Backend &backend, const effects::Trial<Backend> &checks, Word id, GateFinder *search)
+        : game(backend), trial(checks), quest(id), prefix(id & 0xff000000), finder(search) {}
     udf::Form caller(const udf::Environment &env) const override { return env.resolve(1); }
     bool binds(Word source) const override { return source == getGate; }
     udf::Datum invoke(const udf::Environment &env, Word source,
@@ -25,7 +26,8 @@ template <class Backend> class Scene final : public udf::World {
         require(binds(source) && plays == 1 && !linked && args.size() == 1 &&
                     args.front().form() == caller(env),
                 "unexpected gate lookup");
-        auto gate = env.resolve(2);
+        auto gate =
+            finder ? env.fromLoaded(finder->find(args.front().form().id())) : env.resolve(2);
         require(game.parent(args.front().form().id()) == gate.id(), "gate parent changed");
         linked = true;
         return gate;
@@ -44,7 +46,8 @@ template <class Backend> class Scene final : public udf::World {
     }
 };
 
-template <class Backend> std::string run(Bytes raw, Word quest, Word attempt, Backend &game) {
+template <class Backend>
+std::string run(Bytes raw, Word quest, Word attempt, Backend &game, GateFinder *finder = nullptr) {
     auto prefix = quest & 0xff000000;
     require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3), "wrong gate quest");
     require(attempt < 3 && effects::counts(game, prefix) == inventory[attempt],
@@ -61,7 +64,7 @@ template <class Backend> std::string run(Bytes raw, Word quest, Word attempt, Ba
                                {effects::keys[2], prefix | 0xf42}};
     const auto &before = inventory[attempt];
     effects::Trial trial(game, gold, before[0]);
-    Scene scene(game, trial, quest);
+    Scene scene(game, trial, quest, finder);
     udf::Environment env(links, {}, nullptr, &trial, &trial, &scene);
     Word opened{};
     eachScript(raw, 1, [&](const udf::Script &script) {
@@ -83,7 +86,7 @@ template <class Backend> std::string run(Bytes raw, Word quest, Word attempt, Ba
 }
 
 #ifndef _WIN32
-inline void host(Bytes raw, Word quest, std::ostream &out) {
+inline void host(Bytes raw, Word quest, std::ostream &out, Bytes searchCode, std::ostream &trace) {
     struct Game {
         effects::Counts items{};
         int count(Word key) const { return items.at((key & 0xffffff) - 0xf40); }
@@ -93,12 +96,19 @@ inline void host(Bytes raw, Word quest, std::ostream &out) {
         void check(Word) const {}
         Word parent(Word ref) const { return ref - 1; }
         void play(Word, Word, Word) {}
+        Word button{};
+        Word first(Word) const { return button; }
+        Word next() const { return button - 1; }
+        Word base(Word ref) const { return ref == button ? 0x228b7 : 0x1e7a5; }
     } game;
+    game.button = (quest & 0xff000000) | 0xf32;
+    SearchTrial finder(searchCode, game);
     for (Word i = 0; i < 3; ++i) {
         game.items = inventory[i];
-        out << run(raw, quest, i, game) << '\n';
+        out << run(raw, quest, i, game, &finder) << '\n';
     }
     out << "PASS 3 2 1\n";
+    trace << finder.trace() << '\n';
 }
 #endif
 } // namespace bridge::probe::play

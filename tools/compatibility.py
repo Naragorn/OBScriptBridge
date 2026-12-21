@@ -16,6 +16,7 @@ import rooms_fixture as rooms
 from keyhole_script import GET_KEY, OPEN
 
 TOTAL = 1899
+GET_GATE = 0x0151A3B5
 MAX_PARAMETERS = 10
 MAX_LOCALS = 96
 # Opening function only. Forward and a literal flag of one.
@@ -63,7 +64,7 @@ REF_PROBES = {
     0x015FBB93: 3,
 }
 # Whole bodies entered, including Open's deliberate stops before effects.
-FULL = BOUND_TARGETS | REF_PROBES.keys() | {GET_KEY, OPEN}
+FULL = BOUND_TARGETS | REF_PROBES.keys() | {GET_KEY, OPEN, GET_GATE}
 
 
 @dataclass
@@ -225,7 +226,7 @@ def prefixed_effect(opcode, command, receiver, refs):
     )
 
 
-def scan(script, refs, *, effects=False):
+def scan(script, refs, *, effects=False, search=False):
     code = script.code
     if not code.startswith(line_header := b"\x1d\0\0\0"):
         raise ValueError("missing script header")
@@ -280,6 +281,9 @@ def scan(script, refs, *, effects=False):
             or (op == 0x1013 and line == PLAY_FORWARD)
         ):
             continue
+        elif search and op == 0x176E and offset in (260, 348) and not line:
+            # Empty Break at the two loop exits in the bound search only.
+            continue
         elif op not in STATEMENTS:
             reason(script, offset, f"opcode-{op:04X}")
     if end is not None:
@@ -321,6 +325,9 @@ def collect(records, expected=TOTAL):
             if form == OPEN and script.blocker.startswith("opcode-160E@"):
                 script.blocker = ""
                 scan(script, script.references, effects=True)
+            elif form == GET_GATE and script.blocker.startswith("opcode-176E@"):
+                script.blocker = ""
+                scan(script, script.references, search=True)
             items[form] = script
         except (ValueError, struct.error) as error:
             items[form] = Script(error=str(error))

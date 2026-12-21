@@ -33,7 +33,7 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
-for unit in native_play native_remove key_name model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
+for unit in search_native native_play native_remove key_name model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
             encounter_place encounter_native encounter_trial; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
     "$work/$unit"
@@ -80,6 +80,11 @@ python3 tests/chain_walks.py "$work/walks" "$expanded"
 python3 tools/ref_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/model_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/inventory_fixture.py --esp "$esp" --out "$expanded"
+python3 tools/verify_search.py "$expanded" --esp "$esp"
+for unit in search_vm search_probe; do
+    "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" "${objects[@]}" -o "$work/$unit"
+    "$work/$unit" "$expanded/search.bin"
+done
 "${CXX:-clang++}" "${flags[@]}" tests/inventory_test.cpp "${objects[@]}" -o "$work/inventory"
 "$work/inventory" "$expanded/inventory.bin"
 for unit in effects effect_probe play_probe; do
@@ -89,6 +94,10 @@ done
 if (( $# == 2 )); then
     python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/player-overlay"
     echo "0da4370685291483122c4a1fe3806a6f2e051f3f110e81373e01656d61c61819  $work/player-overlay/OBScriptBridge.esp" | sha256sum --check
+    python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/search-overlay" --order forward
+    echo "743f40778219e055c87866bdc11b67c1f60638aafbd4776e05f31f8f8dbf3817  $work/search-overlay/OBScriptBridge.esp" | sha256sum --check
+    python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/reverse-overlay" --order reverse
+    echo "225e405a17e75e6436fa84b5d5f8369ae210bb6fd568700b5063b157b03df359  $work/reverse-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/inventory_overlay.py --esp "$esp" --altar "$altar" --out "$work/inventory-overlay"
     echo "61b64a6f3b198f2cc173199f29e40587e5af66fbe592df40219e625b6792a26a  $work/inventory-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/model_overlay.py --esp "$esp" --altar "$altar" --out "$work/model-overlay"
@@ -103,7 +112,7 @@ for variant in base expanded; do
     grep -Fxq 'restored 0 0' "$root/quest.txt"
     grep -Fxq 'PASS 12' "$root/quest.txt"
     if [[ $variant == expanded ]]; then
-        python3 tools/verify_play.py "$root" --nonce "$nonce" --host
+        python3 tools/verify_search.py "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
         python3 tools/verify_rooms.py "$root" --nonce "$nonce" --host
         grep -Fxq 'PASS 20' "$root/generator.txt"

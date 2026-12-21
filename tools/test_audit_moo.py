@@ -10,6 +10,30 @@ import audit_moo
 from compatibility import Script, Visits, chain, pilot
 
 OPEN = 0x01521173
+GET_GATE = 0x0151A3B5
+SEARCH_HITS = Counter(
+    [
+        20,
+        53,
+        77,
+        94,
+        112,
+        233,
+        260,
+        272,
+        294,
+        311,
+        352,
+        356,
+        371,
+        294,
+        311,
+        335,
+        348,
+        375,
+        388,
+    ]
+)
 INVENTORY_HITS = {26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32}
 OPEN_HITS = {
     26: 46,
@@ -115,6 +139,7 @@ class ReportTest(unittest.TestCase):
         expected.update({57: 12, 109: 13, 159: 11, 178: 12})
         visits[key] = Visits(48, Counter(expected))
         visits[OPEN] = Visits(49, Counter(PLAY_HITS))
+        visits[GET_GATE] = Visits(1, SEARCH_HITS.copy())
         ids = b"".join(form.to_bytes(4, "little") for form in scripts)
         with (
             patch.object(audit, "TOTAL", len(scripts)),
@@ -353,6 +378,79 @@ class ReportTest(unittest.TestCase):
             proof.return_value = 2
             with self.assertRaises(ValueError):
                 test(path, "n")
+
+    def test_gate_lookup_requires_a_complete_iteration_and_both_breaks(self):
+        check = audit_moo.check_search
+        check(Visits(1, SEARCH_HITS.copy()))
+        with self.assertRaises(ValueError):
+            check(Visits(2, SEARCH_HITS.copy()))
+        for offset in [*SEARCH_HITS, 264, 268, 286, 370]:
+            for delta in (-1, 1):
+                counts = SEARCH_HITS.copy()
+                counts[offset] += delta
+                with (
+                    self.subTest(offset=offset, delta=delta),
+                    self.assertRaises(ValueError),
+                ):
+                    check(Visits(1, counts))
+
+    def test_search_requires_an_independent_capture(self):
+        from argparse import Namespace
+
+        args = Namespace(
+            search=None,
+            search_nonce=None,
+            require_search=False,
+            game=Path("a"),
+            nonce="a",
+            effects=Path("b"),
+            effects_nonce="b",
+            play=Path("c"),
+            play_nonce="c",
+        )
+        test = audit_moo.game_search
+        self.assertFalse(test(args))
+        args.require_search = True
+        with self.assertRaises(ValueError):
+            test(args)
+        with patch.object(audit_moo.verify_search, "verify", return_value=1) as proof:
+            for path, nonce in [
+                ("a", "d"),
+                ("b", "d"),
+                ("c", "d"),
+                ("d", "a"),
+                ("d", "b"),
+                ("d", "c"),
+                ("d", ""),
+            ]:
+                args.search, args.search_nonce = Path(path), nonce
+                with self.assertRaises(ValueError):
+                    test(args)
+            proof.assert_not_called()
+            args.search_nonce = "d"
+            self.assertTrue(test(args))
+            proof.return_value = 0
+            with self.assertRaises(ValueError):
+                test(args)
+
+    def test_only_the_search_script_receives_search_credit(self):
+        scripts = {GET_GATE: Script(), OPEN: Script()}
+        for host in (False, True):
+            for live in (False, True):
+                visits = {GET_GATE: Visits(1, SEARCH_HITS.copy())} if host else {}
+                lookup, opener = audit_moo.rows(
+                    scripts,
+                    visits,
+                    {},
+                    False,
+                    dict.fromkeys(scripts, True),
+                    search=live,
+                )
+                self.assertEqual(lookup["host_search_cases"], int(host))
+                self.assertEqual(lookup["remastered_search_cases"], int(live))
+                self.assertNotIn("host_search_cases", opener)
+                self.assertNotIn("remastered_search_cases", opener)
+                self.assertEqual(opener["remastered_play_cases"], 0)
 
     def test_unobserved_opening_receives_no_host_play_credit(self):
         for entries, hits in ((0, {}), (40, INVENTORY_HITS), (46, OPEN_HITS)):

@@ -108,6 +108,7 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     const bool inventory = fs::exists(items);
     require(!fs::exists(root / "effects.txt"), "previous effect trace");
     require(!fs::exists(root / "play.txt"), "previous opening trace");
+    require(!fs::exists(root / "search.txt"), "previous search trace");
     require(!fs::exists(results), "previous inventory trace");
     require(!inventory || fs::exists(input), "missing model probe");
     require(!fs::exists(proof), "previous model trace");
@@ -163,7 +164,13 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
         out.close();
         out.open(root / "play.txt", std::ios::binary);
         out << "PLAY17 " << id << " 0 " << slots.id() << " host\n";
-        probe::play::host(opener, slots.id(), out);
+        auto searchCode = readSearch(root / "search.bin");
+        std::ofstream trace;
+        trace.exceptions(std::ios::badbit | std::ios::failbit);
+        trace.open(root / "search.txt", std::ios::binary);
+        trace << "SEARCH18 " << id << " 0 0 " << slots.id() << '\n';
+        probe::play::host(opener, slots.id(), out, searchCode, trace);
+        trace.close();
         out.close();
 #endif
     }
@@ -220,6 +227,12 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
 } // namespace
 std::string hashFile(const fs::path &path, std::size_t limit) {
     return digest(read(path, limit));
+}
+std::vector<std::uint8_t> readSearch(const fs::path &path) {
+    auto code = read(path, 488);
+    require(digest(code) == "5a3c3110ced17083e71149841a83bc494fc68d2109f6b010fda13e5b49b50ed1",
+            "unexpected gate search bytecode");
+    return code;
 }
 std::vector<std::uint8_t> readOpener(const fs::path &path) {
     auto opener = read(path, 498);

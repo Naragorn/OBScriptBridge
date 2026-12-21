@@ -2,6 +2,7 @@
 #include "native_play.hpp"
 #include "play_probe.hpp"
 #include "player_effects.hpp"
+#include "search_native.hpp"
 #include <cmath>
 
 namespace bridge::probe::play {
@@ -12,7 +13,24 @@ struct Player : effects::Player {
     void play(Word owner, Word group, Word flags) const { groups.play(owner, group, flags); }
 };
 
-inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base, void *player) {
+// A duplicate base before the keyed gate would make MOO choose a plate
+// gate. Refuse that room before allowing an irreversible inventory change.
+inline void preflight(std::uintptr_t base, Word quest) {
+    auto cell = native::Search::fromGame(base, quest);
+    auto prefix = quest & 0xff000000;
+    require(cell.base(prefix | 0xf32) == 0x228b7, "wrong search switch");
+    for (Word ref = cell.first(18); ref; ref = cell.next()) {
+        if (cell.base(ref) == 0x1e7a5) {
+            if (ref != (prefix | 0xf31))
+                throw Error("first matching gate is " + std::to_string(ref));
+            return;
+        }
+    }
+    throw Error("missing keyed gate in cell");
+}
+
+inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base, void *player,
+                        Bytes code, std::string &evidence) {
     // Same pinned seed and position fields as the gate plan and position reader.
     auto x = native::field<float>(player, 0x64), y = native::field<float>(player, 0x68),
          z = native::field<float>(player, 0x6c);
@@ -25,6 +43,14 @@ inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base
     for (Word slot : {1, 2, 3})
         require(!game.inventory.variable(prefix | 0xf32, slot), "switch already activated");
     require(!game.inventory.variable(prefix | 0xf31, 2), "gate already activated");
-    return run(raw, quest, attempt, game);
+    if (code.empty())
+        return run(raw, quest, attempt, game);
+    preflight(base, quest);
+    auto cell = native::Search::fromGame(base, quest);
+    SearchTrial finder(code, cell);
+    auto result = run(raw, quest, attempt, game, &finder);
+    evidence = finder.trace();
+    require(evidence.empty() == (attempt != 2), "missing or premature search");
+    return result;
 }
 } // namespace bridge::probe::play

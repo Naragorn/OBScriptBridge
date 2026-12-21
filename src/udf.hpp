@@ -174,6 +174,12 @@ class Environment {
         return Form(epoch, it->second);
     }
     void check(Form v) const { require(!v.id() || v.epoch == epoch, "stale reference"); }
+    Form fromLoaded(Word id) const {
+        for (auto [source, value] : loaded)
+            if (value == id)
+                return resolve(source);
+        throw Error("unbound loaded reference");
+    }
     int itemCount(Form receiver, Form item) const {
         check(receiver);
         check(item);

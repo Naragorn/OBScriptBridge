@@ -24,6 +24,7 @@ import rooms_fixture as rooms
 import verify_effects
 import verify_play
 import verify_rooms
+import verify_search
 
 ID_DIGEST = "249bb3f86968a67e70293763184b924c0dd68fcd76f0a6926c27e5f912608b98"
 
@@ -45,6 +46,17 @@ ADAPTERS = {
 }
 
 
+def check_search(stats):
+    # First array index matches the switch. Visit a nonmatching activator,
+    # advance exactly once, then break on the gate. Break skips EndIf and Loop.
+    hits = dict.fromkeys(
+        (20, 53, 77, 94, 112, 233, 260, 272, 335, 348, 352, 356, 371, 375, 388), 1
+    )
+    hits.update({294: 2, 311: 2})
+    if stats.entries != 1 or dict(stats.counts) != hits:
+        raise ValueError("Unexpected gate search dispatch counts")
+
+
 def check_coverage(scripts, visits):
     ids = b"".join(form.to_bytes(4, "little") for form in scripts)
     if len(scripts) != audit.TOTAL or hashlib.sha256(ids).hexdigest() != ID_DIGEST:
@@ -61,6 +73,7 @@ def check_coverage(scripts, visits):
         }
         if dict(visits[form].counts) != expected:
             raise ValueError(f"Unexpected Ref statement counts for {form:08X}")
+    check_search(visits[audit.GET_GATE])
     selector = visits[audit.GET_KEY]
     # All branch headers dispatch, even if a prior match skipped the expression.
     # Each key is selected ten more times across the two inventory sweeps.
@@ -170,6 +183,19 @@ def game_play(
     )
 
 
+def game_search(args):
+    return player_capture(
+        "search",
+        verify_search,
+        args.search,
+        args.search_nonce,
+        args.require_search,
+        (args.game, args.nonce),
+        (args.effects, args.effects_nonce),
+        (args.play, args.play_nonce),
+    )
+
+
 def opener_results(stats, effects, play):
     # The combined host trace shares offsets across the three suites.
     # Separate their results after verifying each transcript and all hits.
@@ -206,6 +232,7 @@ def rows(
     inventory=False,
     effects=False,
     play=False,
+    search=False,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -250,6 +277,9 @@ def rows(
         }
         if form == audit.OPEN:
             row.update(opener_results(stats, effects, play))
+        if form == audit.GET_GATE:
+            row["host_search_cases"] = stats.entries
+            row["remastered_search_cases"] = verify_search.CASES if search else 0
         yield row
 
 
@@ -271,6 +301,9 @@ def exercise(data, scripts, host, work):
             "model.bin": ref_fixture.binding_inputs(
                 {audit.GET_KEY: scripts[audit.GET_KEY]}
             ),
+            "search.bin": ref_fixture.binding_inputs(
+                {audit.GET_GATE: scripts[audit.GET_GATE]}
+            ),
             "inventory.bin": ref_fixture.binding_inputs(
                 {audit.OPEN: scripts[audit.OPEN]}
             ),
@@ -280,8 +313,8 @@ def exercise(data, scripts, host, work):
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    if verify_play.verify_host(work, nonce) != verify_play.CASES:
-        raise ValueError("Incomplete host PlayGroup evidence")
+    if verify_search.verify_host(work, nonce) != verify_search.CASES:
+        raise ValueError("Incomplete host gate search evidence")
     return trace.stdout.splitlines()
 
 
@@ -302,7 +335,7 @@ def validate_game(work, game, nonce, classic, classic_pid):
     return counts
 
 
-def run(args):
+def player_evidence(args):
     effects = game_effects(
         args.effects,
         args.effects_nonce,
@@ -319,6 +352,11 @@ def run(args):
         effects=args.effects,
         effects_nonce=args.effects_nonce,
     )
+    return effects, play, game_search(args)
+
+
+def run(args):
+    effects, play, search = player_evidence(args)
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
         raise ValueError("Expected the pinned MOO 5.0.7 ESP")
@@ -355,6 +393,7 @@ def run(args):
             inventory=inventory,
             effects=effects,
             play=play,
+            search=search,
         )
     )
     if len(report) != audit.TOTAL:
@@ -374,6 +413,7 @@ def run(args):
         "game_nonce": args.nonce,
         "effects_nonce": args.effects_nonce,
         "play_nonce": args.play_nonce,
+        "search_nonce": args.search_nonce,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
@@ -385,6 +425,9 @@ def run(args):
             r.get("remastered_effect_cases", 0) for r in report
         ),
         "remastered_play_cases": sum(r.get("remastered_play_cases", 0) for r in report),
+        "remastered_search_cases": sum(
+            r.get("remastered_search_cases", 0) for r in report
+        ),
         "first_static_gaps": dict(
             Counter(
                 r["first_static_gap"].split("@")[0]
@@ -451,6 +494,20 @@ def main():
         "--require-play",
         action="store_true",
         help="Require all three opening cases via --play DIR --play-nonce NONCE",
+    )
+    parser.add_argument(
+        "--search",
+        type=Path,
+        metavar="DIR",
+        help="Separate Phase 18 gate search capture",
+    )
+    parser.add_argument(
+        "--search-nonce", metavar="NONCE", help="Independent launch nonce for --search"
+    )
+    parser.add_argument(
+        "--require-search",
+        action="store_true",
+        help="Require a verified search with --search DIR --search-nonce NONCE",
     )
     args = parser.parse_args()
     if args.require_refs and not args.game:

@@ -29,13 +29,27 @@ def generate(altar, esp):
     )
 
 
+def ordered(payload, order):
+    # Keep every placed reference and ID intact. Exercise a nonmatching
+    # activator before the keyed gate in either loader insertion order.
+    records = [gates.parked(i, base) for i, base in enumerate(gates.BASES[:4])]
+    block = b"".join(records)
+    if payload.count(block) != 1:
+        raise ValueError("Unexpected parked reference layout")
+    indices = (1, 0, 2, 3) if order == "forward" else (3, 2, 0, 1)
+    return payload.replace(block, b"".join(records[i] for i in indices))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("altar", "esp", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--order", choices=("forward", "reverse"))
     args = parser.parse_args()
     try:
         payload = generate(args.altar, args.esp)
+        if args.order:
+            payload = ordered(payload, args.order)
         path = quest_fixture.write_private(args.out, payload)
     except (OSError, ValueError) as error:
         parser.error(str(error))

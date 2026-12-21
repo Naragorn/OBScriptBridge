@@ -29,6 +29,7 @@ struct Driver {
     std::optional<world::Pool> published;
     std::vector<world::Tile> gates;
     std::vector<std::uint8_t> opener;
+    std::vector<std::uint8_t> search;
     int material{};
     encounter::Roster group{};
     Word quest{};
@@ -110,7 +111,13 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
         content = content.parent_path();
     const auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
     const auto digest = hashFile(esp, 65536);
-    if (digest == "0da4370685291483122c4a1fe3806a6f2e051f3f110e81373e01656d61c61819") {
+    const bool searching =
+        digest == "743f40778219e055c87866bdc11b67c1f60638aafbd4776e05f31f8f8dbf3817" ||
+        digest == "225e405a17e75e6436fa84b5d5f8369ae210bb6fd568700b5063b157b03df359";
+    require(searching == fs::exists(driver.root / "search.bin"), "wrong search overlay");
+    if (searching)
+        driver.search = readSearch(driver.root / "search.bin");
+    if (searching || digest == "0da4370685291483122c4a1fe3806a6f2e051f3f110e81373e01656d61c61819") {
         require(seed == 1871, "wrong player key trial seed");
         driver.opener = readOpener(driver.root / "player.bin");
     }
@@ -162,6 +169,8 @@ void inspectWorld(std::uintptr_t base, native::Lookup lookup) {
     require(slots.id() == driver.quest, "different world owner");
     std::ofstream diagnostics(driver.root / "pool.log", std::ios::app);
     world::inspect(lookup, driver.quest, *driver.published, diagnostics);
+    if (!driver.search.empty())
+        probe::play::preflight(base, driver.quest);
     if (driver.material) {
         std::ofstream gateLog;
         gateLog.exceptions(std::ios::badbit | std::ios::failbit);
@@ -198,7 +207,18 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
         require(!fs::exists(driver.root / "effects16.txt") &&
                     line(driver.root / "play17.txt") == driver.nonce,
                 "missing gate authorization");
-        auto result = probe::play::live(driver.opener, driver.quest, driver.unlocks, base, player);
+        std::string evidence;
+        auto result = probe::play::live(driver.opener, driver.quest, driver.unlocks, base, player,
+                                        driver.search, evidence);
+        if (!evidence.empty()) {
+            std::ofstream trace;
+            trace.exceptions(std::ios::failbit | std::ios::badbit);
+            trace.open(driver.root / "search.txt", std::ios::binary);
+            trace << "SEARCH18 " << driver.nonce << ' ' << GetCurrentProcessId() << ' '
+                  << driver.thread << ' ' << driver.quest << '\n'
+                  << evidence << '\n';
+            trace.close();
+        }
         ++driver.unlocks;
         record(step + " " + result);
         return;
