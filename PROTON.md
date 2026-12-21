@@ -114,6 +114,9 @@ mappings. Do not start a game or load a save with that overlay.
 [Phase 15](PHASE15.md#reproduce) uses two isolated profiles. Close
 the inventory overlay at DataLoaded. Only the separate player overlay
 supports the copied-save trial.
+[Phase 16](PHASE16.md#reproduce) uses that player overlay in a fresh
+profile. The extra `effects16.txt` token enables a separate sequence that
+consumes two keys in the copied game. Keep the token out of read-only trials.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

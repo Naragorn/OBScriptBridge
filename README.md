@@ -5,6 +5,13 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 16 · RemoveItem and MessageEx](PHASE16.md)** ran the original
+opening function six times on the player in Remastered. Four calls showed
+the missing key in the HUD. Two consumed one matching key each and reached
+PlayGroup. The gate stayed closed. The HUD still shows a `[NL]` prefix.
+The host audit entered 32 whole bodies and three fragments across 1,899
+scripts. Only the opening function gained executed statements.
+
 **[Phase 15 · Inventory checks](PHASE15.md)** ran the original opening
 function on the player in Remastered. It distinguished a missing key,
 a wrong key and a matching key in six checks. In a separate trial MOO's
@@ -108,7 +115,7 @@ The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE15.md#reproduce) to get one local result
+[Run the script audit](PHASE16.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -154,7 +161,8 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-For the container and player tests, see [Phase 15](PHASE15.md#reproduce).
+For player messages and key consumption, see [Phase 16](PHASE16.md#reproduce).
+For read-only container and player tests, see [Phase 15](PHASE15.md#reproduce).
 For the original key selector, see [Phase 14](PHASE14.md#reproduce).
 For the six Ref probes, see [Phase 13](PHASE13.md#reproduce).
 For save and re-entry checks, see [Phase 11](PHASE11.md#reproduce).
