@@ -5,6 +5,12 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 11 · Saving and returning](PHASE11.md)** checks the silver
+encounter before and after looting. Two quickloads, a fresh process
+and a trip out of the cell preserved the expected actor and inventory
+state. Walking into the closed gate and through the open one checked
+collision as well as script variables.
+
 **[Phase 10 · Enemies and boss loot](PHASE10.md)** uses the pressure
 plate to wake a Lich with six Skeleton Champions or a Lich Lord with
 three Skeleton Heroes. The boss carries a healing potion and the key
@@ -129,6 +135,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For save and re-entry checks, see [Phase 11](PHASE11.md#reproduce).
 For enemies, boss loot and keys, follow [Phase 10](PHASE10.md#reproduce).
 For interactive gates alone, follow [Phase 9](PHASE9.md#reproduce). For the
 architecture alone, follow [Phase 8](PHASE8.md#reproduce). Both can start
