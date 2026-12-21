@@ -5,6 +5,12 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 14 · Object commands on references](PHASE14.md)** ran MOO's
+original key selector on eight loaded references in Remastered. The
+script made 17 CompareModelPath calls and returned the expected key in
+all eight cases. The test used a private overlay at DataLoaded. The host
+entered 31 full script bodies and three fragments across 1,899 scripts.
+
 **[Phase 13 · Ref arguments and results](PHASE13.md)** ran six original
 functions in Remastered. All 38 calls returned the expected form or number.
 The host bound all 1,018 signatures containing a Ref parameter. Across all
@@ -95,7 +101,7 @@ The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE13.md#reproduce) to get one local result
+[Run the script audit](PHASE14.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -118,7 +124,7 @@ This checks the extractor, interpreter and independent verifier, including a
 mutation that changes which neighbors are visited. The host uses simulated
 quest slots and checks rollback on failures. The host writes zero for
 process, runtime and event. Its output cannot pass game-mode verification.
-To test the Phase 9 and 10 overlays, pass the path to Remastered's
+To test the Phase 9, 10 and 14 overlays, pass the path to Remastered's
 `AltarESPMain.esp` as a second argument. Keep its matching `Oblivion.esm`
 in the same directory.
 
@@ -141,6 +147,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For the original key selector, see [Phase 14](PHASE14.md#reproduce).
 For the six Ref probes, see [Phase 13](PHASE13.md#reproduce).
 For save and re-entry checks, see [Phase 11](PHASE11.md#reproduce).
 For enemies, boss loot and keys, follow [Phase 10](PHASE10.md#reproduce).

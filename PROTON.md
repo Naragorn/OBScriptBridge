@@ -107,6 +107,10 @@ stock activators. Use a fresh private profile and keep test saves isolated.
 For [Phase 10](PHASE10.md#reproduce), generate a separate encounter ESP
 for each seed. It also overrides two stock creature bases and the host
 cell's path grid. Keep both the overlay and all saves disposable.
+For [Phase 14](PHASE14.md#reproduce), replace the quest generator below
+with the model overlay generator and stage all five extra bytecode
+packages. Stop after DataLoaded. These references have no Unreal actor
+mappings. Do not start a game or load a save with that overlay.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 
