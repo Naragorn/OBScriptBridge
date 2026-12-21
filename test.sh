@@ -83,6 +83,8 @@ python3 tools/inventory_fixture.py --esp "$esp" --out "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/inventory_test.cpp "${objects[@]}" -o "$work/inventory"
 "$work/inventory" "$expanded/inventory.bin"
 if (( $# == 2 )); then
+    python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/player-overlay"
+    echo "0da4370685291483122c4a1fe3806a6f2e051f3f110e81373e01656d61c61819  $work/player-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/inventory_overlay.py --esp "$esp" --altar "$altar" --out "$work/inventory-overlay"
     echo "61b64a6f3b198f2cc173199f29e40587e5af66fbe592df40219e625b6792a26a  $work/inventory-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/model_overlay.py --esp "$esp" --altar "$altar" --out "$work/model-overlay"

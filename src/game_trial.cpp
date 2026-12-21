@@ -3,6 +3,7 @@
 #include "gate_native.hpp"
 #include "gate_place.hpp"
 #include "gate_state.hpp"
+#include "player_inventory.hpp"
 #include "position.hpp"
 #include "storage.hpp"
 #include "suite.hpp"
@@ -25,6 +26,7 @@ struct Driver {
     world::Inputs inputs;
     std::optional<world::Pool> published;
     std::vector<world::Tile> gates;
+    std::vector<std::uint8_t> opener;
     int material{};
     encounter::Roster group{};
     Word quest{};
@@ -105,9 +107,13 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
         content = content.parent_path();
     const auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
     const auto digest = hashFile(esp, 65536);
+    if (digest == "0da4370685291483122c4a1fe3806a6f2e051f3f110e81373e01656d61c61819") {
+        require(seed == 1871, "wrong player key trial seed");
+        driver.opener = readOpener(driver.root / "player.bin");
+    }
     driver.group = encounter::fixture(digest, seed);
     const bool interactive =
-        driver.group.count ||
+        driver.group.count || !driver.opener.empty() ||
         digest == "0c7d520cbd06efc6b3b4ffeec9c0e7e85cf4ed1cf6ea1c21f8f76245a9d45bc5";
     require(interactive ||
                 digest == "1f84141e02fa0f60edd1b2866929b57a08918d6aab84a315af37fa97cedaf052",
@@ -195,6 +201,21 @@ void process() {
         else
             buildWorld(base, lookup, world::seedFrom(command, driver.index));
         record(step + " " + command + " " + std::to_string(driver.published->size()));
+        ++driver.index;
+        return;
+    }
+    if (command == "keys") {
+        require(driver.index > 2 && driver.material == 44 && !driver.opener.empty(),
+                "missing player key trial");
+        auto *player = lookup(0x14);
+        native::checkForm(player, 0x14, 0x32);
+        auto *cell = lookup(0x302f4);
+        native::checkForm(cell, 0x302f4, 0x30);
+        require(native::pointer(player, 0x80) == cell, "player outside test cell");
+        auto iron = (driver.quest & 0xff000000) | 0xf42;
+        native::checkForm(lookup(iron), iron, 0x27);
+        record(step + " keys " +
+               probe::player::snapshot(driver.opener, driver.quest, gate::Reader::fromGame(base)));
         ++driver.index;
         return;
     }

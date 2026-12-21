@@ -1,4 +1,5 @@
 #include "object_command.hpp"
+#include "player_inventory.hpp"
 #include "ref_fixture.hpp"
 #include <cassert>
 #include <fstream>
@@ -130,9 +131,33 @@ void boundaries() {
     block[16] = 100;
     reject([&] { run(env, function(block), who, what); });
 }
+void liveChecks(Bytes raw) {
+    struct Gate {
+        int gold{}, silver{};
+        mutable int calls{};
+        int count(Word key) const {
+            ++calls;
+            assert(key == 0x0d000f40 || key == 0x0d000f41);
+            return key == 0x0d000f40 ? gold : silver;
+        }
+    } gate;
+    auto read = [&] { return probe::player::snapshot(raw, 0x0d000ed3, gate); };
+    assert(read() == "218107603 20 218107712 0 141 218107713 0 141");
+    gate.silver = 1;
+    assert(read() == "218107603 20 218107712 0 141 218107713 1 198");
+    gate.gold = 1;
+    assert(read() == "218107603 20 218107712 1 198 218107713 1 198");
+    assert(gate.calls == 6);
+    gate.gold = -1;
+    reject(read);
+    reject([&] { probe::player::snapshot(raw, 0x0d100ed3, gate); });
+    reject([&] { probe::player::snapshot(raw.first(497), 0x0d000ed3, gate); });
+    assert(gate.calls == 7);
+}
 void playerPaths(const char *file) {
     std::ifstream in(file, std::ios::binary);
     Code raw{std::istreambuf_iterator<char>(in), {}};
+    liveChecks(raw);
     probe::eachScript(raw, 1, [](const Script &open) {
         struct Player : InventorySource {
             int amount{};

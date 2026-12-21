@@ -114,12 +114,8 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     require(digest(raw) == "2a9c1e2f64b16ce2ae1a985b72926de6d4d314c582c80323934b5e836458a3df",
             "unexpected key selector bytecode");
     std::vector<std::uint8_t> opener;
-    if (inventory) {
-        opener = read(items, 498);
-        require(digest(opener) ==
-                    "0ef55132709d1591e4a4af0480f259ef91460a852bdf15c3d2863427da03b61d",
-                "unexpected keyhole bytecode");
-    }
+    if (inventory)
+        opener = readOpener(items);
     native::Lookup lookup = nullptr;
     native::Condition count = nullptr;
 #ifdef _WIN32
@@ -210,6 +206,12 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
 } // namespace
 std::string hashFile(const fs::path &path, std::size_t limit) {
     return digest(read(path, limit));
+}
+std::vector<std::uint8_t> readOpener(const fs::path &path) {
+    auto opener = read(path, 498);
+    require(digest(opener) == "0ef55132709d1591e4a4af0480f259ef91460a852bdf15c3d2863427da03b61d",
+            "unexpected keyhole bytecode");
+    return opener;
 }
 bool pairDigest(Bytes bytes) {
     return digest(bytes) == "b7f0c9f9537496f368e1d77476a8c71990b681d1ab968ed71df1e2c87b901167";
