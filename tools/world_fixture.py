@@ -114,27 +114,27 @@ def read_cell(altar):
     return cell
 
 
-def encode(parts, cell, *, persistent=False, extras=()):
+def encode(parts, cell, *, persistent=False, extras=(), pathgrid=b""):
     host = bytearray(quest_fixture.encode(1465, 1694, rooms=True))
     marker = reference(FIRST, Part(0x34, 0, 0, 48, 0), 0x400)
     flags = 0x400 if persistent else 0
     objects = b"".join(
         reference(i, part, flags) for i, part in enumerate(parts, FIRST + 1)
     )
-    children = (
-        group(CELL, 8, marker + objects + b"".join(extras))
-        if persistent
-        else group(CELL, 8, marker) + group(CELL, 9, objects)
-    )
+    kept = marker + objects + b"".join(extras) if persistent else marker
+    children = group(CELL, 8, kept)
+    if pathgrid or not persistent:
+        children += group(CELL, 9, pathgrid + (b"" if persistent else objects))
     refs = group(CELL, 6, children)
     sub = group((CELL // 10) % 10, 3, cell + refs)
     block = group(CELL % 10, 2, sub)
-    # Four host entries, five groups, one CELL, one marker and optional group 9.
+    # A PGRD override needs the temporary group, but no new local ID.
+    count = 11 + int(bool(pathgrid) or not persistent) + int(bool(pathgrid))
     struct.pack_into(
         "<II",
         host,
         30,
-        11 + int(not persistent) + len(parts) + len(extras),
+        count + len(parts) + len(extras),
         FIRST + 1 + len(parts) + len(extras) - 0x01000000,
     )
     return bytes(host) + group(int.from_bytes(b"CELL", "little"), 0, block)

@@ -27,7 +27,7 @@ def activate(gate):
     return struct.pack("<HH", 28, gate) + op(0x100D, params)
 
 
-def body(raw):
+def body(raw, encounter=None):
     # Keep MOO's stage guard, timer, transitions and one-shot latch. Translate
     # the player trigger into the native ARTrigPressurePlate01 distance test.
     distance = b" X" + op(0x1001, struct.pack("<HcH", 1, b"r", 3)) + b" 64 <"
@@ -41,16 +41,29 @@ def body(raw):
     )
     stage1 = branch(22, 6, raw[91:100]) + assign(4, b" X" + op(0x10CE), b"f")
     stage1 += raw[192:205] + activate(5) + activate(6) + raw[239:261]
-    # Record marker enable, spawn request and marker disable. This probe has
-    # no actor provider. An empty encounter has zero living tagged actors.
+    # Each remote command counts as one statement in the branch skip.
+    spawn, engage, poll = [], [], []
+    if encounter is not None:
+        spawn = [
+            *encounter.spawn(),
+            assign(8, b" " + str(len(encounter.members)).encode("ascii")),
+        ]
+        engage = encounter.engage()
+        poll = [assign(8, encounter.living())]
     middle = (
         raw[261:278]
         + assign(6, b" 1")
-        + raw[304:343]
+        + raw[304:326]
+        + branch(24, 3 + len(spawn), raw[334:343])
         + assign(7, b" 1")
-        + raw[365:404]
+        + b"".join(spawn)
+        + raw[365:387]
+        + branch(24, 3 + len(engage), raw[395:404])
         + assign(6, b" 0")
-        + raw[430:469]
+        + b"".join(engage)
+        + raw[430:452]
+        + branch(24, 4 + len(poll), raw[460:469])
+        + b"".join(poll)
     )
     wait = branch(22, 1, b" s\x08\x00 0 ==") + raw[490:533]
     finish = assign(5, b" 1") + activate(6) + raw[595:612]
@@ -69,14 +82,14 @@ def stock(esm):
     return pilot.single(list(pilot.fields(data)), b"SCDA")
 
 
-def plate(raw, esm):
+def plate(raw, esm, encounter=None):
     if hashlib.sha256(raw).hexdigest() != DIGEST:
         raise ValueError("Unexpected MOO trigger plate")
     original = stock(esm)
     # Preserve the original GameMode path on every unrelated plate and
     # retain its OnReset, all three reference indices and local variable IDs.
     guard = branch(22, 10, b" X" + op(0x10CE) + b" Z\x04\x00 !=")
-    contents = guard + original[14:135] + op(30) + op(25) + body(raw)
+    contents = guard + original[14:135] + op(30) + op(25) + body(raw, encounter)
     code = (
         op(29)
         + op(16, struct.pack("<HI", 0, len(contents)))
@@ -84,7 +97,8 @@ def plate(raw, esm):
         + original[139:]
     )
     fields = field(b"EDID", b"BridgeGauntletPlateScript\0")
-    fields += field(b"SCHR", struct.pack("<5I", 0, 7, len(code), 11, 0))
+    extra = encounter.references if encounter is not None else []
+    fields += field(b"SCHR", struct.pack("<5I", 0, 7 + len(extra), len(code), 11, 0))
     fields += field(b"SCDA", code)
     for i, name in (
         (1, "activated"),
@@ -107,4 +121,6 @@ def plate(raw, esm):
     for form in (0x14, 0x01000F33, 0x01000F34, 0x01000F35):
         fields += field(b"SCRO", struct.pack("<I", form))
     fields += field(b"SCRV", struct.pack("<I", 4))
+    for form in extra:
+        fields += field(b"SCRO", struct.pack("<I", form))
     return record(b"SCPT", 0x01000F50, fields)

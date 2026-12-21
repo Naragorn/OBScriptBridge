@@ -15,6 +15,9 @@ fi
 cd "$(dirname "$0")"
 python3 -m unittest discover -s tools
 PYTHONPATH=tools python3 tests/gate_fixture_test.py "${gate_inputs[@]}"
+if (( $# == 2 )); then
+    PYTHONPATH=tools python3 tests/encounter_fixture_test.py "$esp" "$altar"
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 base=$work/base
@@ -30,7 +33,8 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
-for unit in world_plan world_native world_request gate_plan gate_place gate_native gate_state; do
+for unit in world_plan world_native world_request gate_plan gate_place gate_native gate_state \
+            encounter_place encounter_native encounter_trial; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
     "$work/$unit"
 done

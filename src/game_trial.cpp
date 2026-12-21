@@ -1,3 +1,5 @@
+#include "encounter_place.hpp"
+#include "encounter_trial.hpp"
 #include "gate_native.hpp"
 #include "gate_place.hpp"
 #include "gate_state.hpp"
@@ -24,6 +26,7 @@ struct Driver {
     std::optional<world::Pool> published;
     std::vector<world::Tile> gates;
     int material{};
+    encounter::Roster group{};
     Word quest{};
     std::string nonce;
     DWORD thread{};
@@ -76,6 +79,25 @@ void publishGates(native::Lookup lookup, world::Layout &layout, std::ostream &di
             driver.material = tile.event;
 }
 
+void publishEncounter(native::Lookup lookup, world::Layout &layout, std::ostream &diagnostics) {
+    std::ofstream out;
+    out.exceptions(std::ios::badbit | std::ios::failbit);
+    out.open(driver.root / "actor.txt", std::ios::binary);
+    auto group = driver.group;
+    out << "ACTOR10 " << driver.nonce << " " << GetCurrentProcessId() << " " << driver.thread << " "
+        << driver.quest << " " << group.seed << "\n";
+    auto actors = encounter::placement(lookup, driver.quest, layout.cells, out, group.boss, 0x1e5ec,
+                                       group.grunt, group.count);
+    actors.commit();
+    try {
+        out.close();
+        publishGates(lookup, layout, diagnostics);
+    } catch (...) {
+        actors.rollback();
+        throw;
+    }
+}
+
 void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
     require(!driver.inputs.data.empty() && !driver.published, "missing or consumed room inputs");
     auto content = driver.root;
@@ -83,7 +105,9 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
         content = content.parent_path();
     const auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
     const auto digest = hashFile(esp, 65536);
+    driver.group = encounter::fixture(digest, seed);
     const bool interactive =
+        driver.group.count ||
         digest == "0c7d520cbd06efc6b3b4ffeec9c0e7e85cf4ed1cf6ea1c21f8f76245a9d45bc5";
     require(interactive ||
                 digest == "1f84141e02fa0f60edd1b2866929b57a08918d6aab84a315af37fa97cedaf052",
@@ -107,7 +131,9 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
     out.flush();
 
     std::ofstream diagnostics(driver.root / "pool.log");
-    if (interactive)
+    if (driver.group.count)
+        publishEncounter(lookup, layout, diagnostics);
+    else if (interactive)
         publishGates(lookup, layout, diagnostics);
     else
         driver.published = world::publish(lookup, driver.quest, layout.pieces, diagnostics);
@@ -178,7 +204,11 @@ void process() {
         if (command == "sample") {
             require(driver.material && driver.index > 2, "missing gate trial");
             reading.replace(step.size() + 1, 8, command);
-            reading += gate::snapshot(gate::Reader::fromGame(base), driver.quest, driver.material);
+            const auto gates = gate::Reader::fromGame(base);
+            reading += gate::snapshot(gates, driver.quest, driver.material);
+            if (driver.group.count)
+                reading += encounter::snapshot(encounter::Reader::fromGame(base), gates,
+                                               driver.quest, driver.group);
         }
         record(reading);
         ++driver.index;
@@ -238,7 +268,7 @@ void armTrial(const fs::path &root, world::Inputs &&inputs) {
     require(driver.nonce.size() == 32 && line(root / "trial.txt") == driver.nonce &&
                 !fs::exists(root / "state.log") && !fs::exists(root / "world.txt") &&
                 !fs::exists(root / "pool.log") && !fs::exists(root / "step-1.txt") &&
-                !fs::exists(root / "gate.txt"),
+                !fs::exists(root / "gate.txt") && !fs::exists(root / "actor.txt"),
             "stale trial files");
     std::ifstream input(root / "pair.bin", std::ios::binary);
     require(bool(input.read(reinterpret_cast<char *>(driver.raw.data()), driver.raw.size())) &&

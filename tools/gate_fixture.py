@@ -138,9 +138,10 @@ def parked(i, base):
     return pilot.RECORD.pack(b"REFR", len(body), 0x400, FIRST + i, 0) + body
 
 
-def assemble(altar, code, buttons, inventory):
+def assemble(altar, code, buttons, inventory, *, creatures=(), actors=(), pathgrid=b""):
     extra = [parked(i, base) for i, base in enumerate(BASES)]
-    pool = bytearray(pool_fixture.generate(altar, extras=extra))
+    extra.extend(actors)
+    pool = bytearray(pool_fixture.generate(altar, extras=extra, pathgrid=pathgrid))
     n = struct.unpack_from("<I", pool, 30)[0]
     start = 20 + struct.unpack_from("<I", pool, 4)[0]
     size = struct.unpack_from("<I", pool, start + 4)[0]
@@ -150,7 +151,7 @@ def assemble(altar, code, buttons, inventory):
     scripts_blob = b"".join(code)
     struct.pack_into("<I", pool, start + 4, size + len(scripts_blob))
     blocks = []
-    for tag, items in ((b"ACTI", buttons), (b"KEYM", inventory)):
+    for tag, items in ((b"ACTI", buttons), (b"CREA", creatures), (b"KEYM", inventory)):
         if items:
             blocks.append(
                 world.group(int.from_bytes(tag, "little"), 0, b"".join(items))
@@ -159,8 +160,8 @@ def assemble(altar, code, buttons, inventory):
         "<II",
         pool,
         30,
-        n + len(code) + len(buttons) + len(inventory) + len(blocks),
-        0xF52,
+        n + len(code) + len(buttons) + len(creatures) + len(inventory) + len(blocks),
+        0xF60 + len(actors) if actors else 0xF52,
     )
     return bytes(pool[:end]) + scripts_blob + b"".join(blocks) + bytes(pool[end:])
 

@@ -288,7 +288,9 @@ def stock_switch(esm):
     return bytes(code[16:220]), bytes(code[224:]), refs
 
 
-def dispatch(esp: Path, script_id: int, gold: int, silver: int, *, esm=None) -> bytes:
+def dispatch(
+    esp: Path, script_id: int, gold: int, silver: int, *, esm=None, supplies=True
+) -> bytes:
     """Bind four persistent REFRs to an override of the stock wall switch ACTI."""
     owners = (0x01000F32, 0x01000F39, 0x01000F3A, 0x01000F3B)
     if min(gold, silver) <= 0 or len({script_id, gold, silver, *owners}) != 7:
@@ -300,8 +302,8 @@ def dispatch(esp: Path, script_id: int, gold: int, silver: int, *, esm=None) -> 
     actions = [
         lock_lines(specialize(esp, "gold"), 11, 13, 1, 10),
         lock_lines(specialize(esp, "silver"), 11, 14, 1, 10),
-        grant_lines(11, 13),
-        grant_lines(11, 14),
+        grant_lines(11, 13) if supplies else [],
+        grant_lines(11, 14) if supplies else [],
     ]
     lines = []
     for index, action in enumerate(actions, 15):
