@@ -1,7 +1,7 @@
 #include "chain.hpp"
 #include "chain_numbers.hpp"
 #include "frame.hpp"
-#include "udf.hpp"
+#include "object_command.hpp"
 #ifdef OBSB_AUDIT
 #include "dispatch.hpp"
 #endif
@@ -176,9 +176,12 @@ struct Machine {
             throw Error("invalid assignment");
     }
     Value nested(Reader &in) {
-        require(in.u16() == 0, "unexpected command reference");
+        auto receiver = in.u16();
         auto op = in.u16();
         auto args = in.field();
+        if (typed && (receiver || op == udf::compareModelPath))
+            return constant(udf::objectCommand(*typed, receiver, op, args, true));
+        require(!receiver, "unexpected command reference");
         if (typed) {
             require(op == 0x1883, "unsupported function expression command");
             return {Kind::direct, 0, 0, invoke(args)};
@@ -360,7 +363,9 @@ struct Machine {
         require(type == (rooms::isFloat(f.script.id, id) ? 'f' : 's'), "bad numeric operand");
         return f.local(id);
     }
-    Datum command(Word op, Reader args) {
+    Datum command(Word op, Reader args, Word receiver = 0) {
+        if (typed && (receiver || op == udf::compareModelPath))
+            return udf::objectCommand(*typed, receiver, op, args);
         if (op == 0x1883)
             return invoke(args);
         if (typed) {
@@ -431,7 +436,13 @@ struct Machine {
                 st.push(local(slot));
             } else if (op == 'Z' && typed)
                 st.push(typed->reference(in.u16()));
-            else if (op == 'r') {
+            else if (op == 'r' && typed) {
+                auto receiver = in.u16();
+                require(receiver, "empty object command receiver");
+                in.expect('X');
+                auto cmd = in.u16();
+                st.push(command(cmd, {in.take(in.u16())}, receiver));
+            } else if (op == 'r') {
                 require(in.u16() == questRef(), "wrong scalar quest");
                 in.expect('s');
                 auto id = in.u16();

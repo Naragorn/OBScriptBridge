@@ -68,6 +68,21 @@ class ReportTest(unittest.TestCase):
             visits[form] = Visits(
                 entries, Counter({20: entries, 55: sets, 68: entries})
             )
+        key = audit.GET_KEY
+        expected = {
+            20: 8,
+            57: 2,
+            70: 8,
+            109: 3,
+            122: 8,
+            159: 1,
+            172: 8,
+            178: 2,
+            191: 8,
+            195: 8,
+            208: 8,
+        }
+        visits[key] = Visits(8, Counter(expected))
         ids = b"".join(form.to_bytes(4, "little") for form in scripts)
         with (
             patch.object(audit, "TOTAL", len(scripts)),
@@ -76,6 +91,19 @@ class ReportTest(unittest.TestCase):
             ),
         ):
             audit_moo.check_coverage(scripts, visits)
+            for entries, hits in [
+                (7, expected),
+                (8, {**expected, 57: 3, 109: 2}),
+                (8, {**expected, 70: 6}),
+                (8, {**expected, 209: 1}),
+            ]:
+                visits[key] = Visits(entries, Counter(hits))
+                with (
+                    self.subTest(entries=entries, hits=hits),
+                    self.assertRaises(ValueError),
+                ):
+                    audit_moo.check_coverage(scripts, visits)
+            visits[key] = Visits(8, Counter(expected))
             for counts in [
                 {20: 16, 55: 16, 68: 16},
                 {20: 16, 55: 1, 68: 17},
@@ -150,3 +178,51 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(probe["remastered_ref_cases"], expected)
             self.assertEqual(probe["classic_top_level_cases"], 0)
             self.assertEqual(tile["remastered_ref_cases"], 0)
+
+    def test_require_complete_game_model_evidence_if_present(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp)
+            self.assertFalse(audit_moo.game_model(path, "nonce"))
+            with self.assertRaises(OSError):
+                audit_moo.game_model(path, "nonce", required=True)
+            for name in ("model.txt", "model.bin"):
+                (path / name).touch()
+                with self.assertRaises(OSError):
+                    audit_moo.game_model(path, "nonce")
+                (path / name).unlink()
+            (path / "model.txt").touch()
+            with patch.object(
+                audit_moo.model_fixture, "verify", return_value=8
+            ) as check:
+                self.assertTrue(audit_moo.game_model(path, "nonce"))
+                check.assert_called_once_with(path, "nonce")
+                check.return_value = 7
+                with self.assertRaises(ValueError):
+                    audit_moo.game_model(path, "nonce")
+
+    def test_separate_model_ref_and_classic_evidence(self):
+        key = 0x01517A98
+        items = {
+            key: Script(blocker="missing-invocation-context"),
+            0x015FBB93: Script(),
+        }
+        bound = dict.fromkeys(items, True)
+        visits = {key: Visits(8)}
+        for classic, refs, model in [
+            (False, False, False),
+            (True, False, False),
+            (True, True, False),
+            (True, True, True),
+        ]:
+            selector, probe = audit_moo.rows(
+                items, visits, {}, classic, bound, refs, model
+            )
+            self.assertEqual(selector["remastered_model_cases"], 8 if model else 0)
+            self.assertEqual(selector["private_adapter"], "key selection")
+            self.assertEqual(selector["vm"], "full-body")
+            self.assertEqual(selector["first_static_gap"], "")
+            self.assertEqual(selector["remastered_ref_cases"], 0)
+            self.assertEqual(probe["remastered_model_cases"], 0)
+            self.assertEqual(probe["remastered_ref_cases"], 3 if refs else 0)
+        with self.assertRaises(ValueError):
+            list(audit_moo.rows(items, visits, {}, True, bound, False, True))

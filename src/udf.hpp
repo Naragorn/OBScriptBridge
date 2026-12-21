@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <map>
 #include <set>
+#include <string_view>
 #include <variant>
 
 namespace bridge::udf {
@@ -72,14 +73,31 @@ class Datum {
     bool truth() const { return isForm() ? form().id() != 0 : number() != 0; }
 };
 
+// A source resolves a loaded identity to its base and borrowed model path.
+// A base resolves to itself. An empty path represents a known object without
+// a model. Missing identities must throw instead of selecting a default key.
+struct Model {
+    Word base;
+    std::string_view path;
+};
+struct ObjectSource {
+    virtual Model model(Word loaded) const = 0;
+
+  protected:
+    ~ObjectSource() = default;
+};
+
 class Environment {
     static inline std::atomic<std::uint64_t> next{1};
     const std::uint64_t epoch = next.fetch_add(1, std::memory_order_relaxed);
     std::map<Word, Word> loaded;
     std::map<Word, Script> functions;
+    const ObjectSource *objects;
 
   public:
-    explicit Environment(std::span<const Mapping> forms, std::span<const Script> scripts = {}) {
+    explicit Environment(std::span<const Mapping> forms, std::span<const Script> scripts = {},
+                         const ObjectSource *source = nullptr)
+        : objects(source) {
         require(epoch != 0, "invalid reference generation");
         std::set<Word> unique;
         for (auto [source, id] : forms)
@@ -98,6 +116,14 @@ class Environment {
         return Form(epoch, it->second);
     }
     void check(Form v) const { require(!v.id() || v.epoch == epoch, "stale reference"); }
+    Model model(Form target) const {
+        check(target);
+        require(objects && target.id(), "no object binding");
+        auto result = objects->model(target.id());
+        require(result.base && result.path.find('\0') == std::string_view::npos,
+                "invalid base or model path");
+        return result;
+    }
     const Script &lookup(Word source) const {
         auto it = functions.find(source);
         require(it != functions.end(), "unbound function");

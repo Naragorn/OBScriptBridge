@@ -1,0 +1,60 @@
+#pragma once
+#include "udf.hpp"
+#include <algorithm>
+
+namespace bridge::udf {
+constexpr Word compareModelPath = 0x153b;
+
+inline bool includes(std::string_view path, std::string_view needle) {
+    if (needle.empty() || needle.size() > path.size())
+        return false;
+    auto fold = [](unsigned char ch) {
+        return ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : int(ch);
+    };
+    return std::search(path.begin(), path.end(), needle.begin(), needle.end(),
+                       [&](char a, char b) { return fold(a) == fold(b); }) != path.end();
+}
+
+inline Form objectArgument(Activation &frame, Reader &args) {
+    auto kind = args.byte(), index = args.u16();
+    if (kind == 'r')
+        return frame.reference(index);
+    require(kind == 'f', "unsupported explicit form argument");
+    return frame.read(index).form();
+}
+
+// Qualified classic expressions supply the REFR through r[index]X. Extended
+// X commands carry the index inside X. The optional target takes precedence.
+inline bool objectCommand(Activation &frame, Word receiver, Word opcode, Reader args,
+                          bool extended = false) {
+    require(opcode == compareModelPath, "unsupported object command");
+    auto count = args.u16();
+    require(count == 1 || count == 2, "model command arity");
+    auto bytes = args.take(args.u16());
+    std::string_view needle(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    require(needle.size() <= 255 && !needle.starts_with('$') &&
+                needle.find('\0') == std::string_view::npos,
+            "unsupported model string");
+    auto target = count == 2 ? objectArgument(frame, args) : Form{};
+    args.end();
+    auto caller = receiver ? frame.reference(receiver) : Form{};
+    // Extended X validates its calling reference even when an explicit
+    // target follows. A null classic SCRV instead yields a numeric zero.
+    if (receiver && !caller.id()) {
+        require(!extended, "null extended command receiver");
+        return false;
+    }
+    if (needle.empty() && (!receiver || !extended))
+        return false;
+    Model model{};
+    if (caller.id()) {
+        model = frame.env.model(caller);
+        require(!extended || model.base != caller.id(), "expected placed command receiver");
+    }
+    if (needle.empty())
+        return false;
+    if (target.id())
+        return includes(frame.env.model(target).path, needle);
+    return caller.id() && model.base != caller.id() && includes(model.path, needle);
+}
+} // namespace bridge::udf

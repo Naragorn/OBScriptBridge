@@ -6,6 +6,10 @@
 namespace bridge {
 namespace native {
 using Lookup = void *(*)(Word);
+inline Lookup lookupForBuild(std::uintptr_t base) {
+    require(base, "missing executable");
+    return reinterpret_cast<Lookup>(base + 0x066114b0);
+}
 using Condition = bool (*)(void *, void *, void *, double *);
 
 // Borrows the engine-owned slots for one synchronous operation.

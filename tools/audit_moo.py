@@ -15,6 +15,7 @@ import compatibility as audit
 import encounter_rules
 import generator_fixture as generator
 import keyhole_script
+import model_fixture
 import pilot_fixture as pilot
 import ref_fixture
 import refute
@@ -57,6 +58,14 @@ def check_coverage(scripts, visits):
         }
         if dict(visits[form].counts) != expected:
             raise ValueError(f"Unexpected Ref statement counts for {form:08X}")
+    selector = visits[audit.GET_KEY]
+    # All branch headers dispatch, even if a prior match skipped the expression.
+    cases = len(model_fixture.SELECTION)
+    hits = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), cases)
+    for key, offset in enumerate((57, 109, 159, 178)):
+        hits[offset] = model_fixture.SELECTION.count(key)
+    if selector.entries != cases or dict(selector.counts) != hits:
+        raise ValueError("Unexpected key selector dispatch counts")
 
 
 def check_bindings(scripts, lines):
@@ -80,7 +89,21 @@ def game_refs(game, nonce, required=False):
     return True
 
 
-def rows(scripts, visits, counts, classic, bound, refs=False):
+def game_model(game, nonce, required=False):
+    if not required and not any(
+        (game / name).exists() for name in ("model.bin", "model.txt")
+    ):
+        return False
+    if model_fixture.verify(game, nonce) != len(model_fixture.SELECTION):
+        raise ValueError("Incomplete Remastered model evidence")
+    return True
+
+
+def rows(scripts, visits, counts, classic, bound, refs=False, model=False):
+    if model and not (refs and classic):
+        raise ValueError(
+            "Model evidence requires the same game's Ref and classic checks"
+        )
     for form, script in scripts.items():
         stats = visits.get(form, audit.Visits())
         status = "error" if script.error else "skipped"
@@ -109,6 +132,9 @@ def rows(scripts, visits, counts, classic, bound, refs=False):
             "dispatches": dict(sorted(stats.counts.items())),
             "classic_top_level_cases": counts.get(form, 0) if classic else 0,
             "remastered_ref_cases": audit.REF_PROBES.get(form, 0) if refs else 0,
+            "remastered_model_cases": (
+                len(model_fixture.SELECTION) if model and form == audit.GET_KEY else 0
+            ),
         }
 
 
@@ -127,13 +153,16 @@ def exercise(data, scripts, host, work):
             "refs.bin": ref_fixture.binding_inputs(
                 {f: scripts[f] for f in audit.REF_PROBES}
             ),
+            "model.bin": ref_fixture.binding_inputs(
+                {audit.GET_KEY: scripts[audit.GET_KEY]}
+            ),
         },
     )
     trace = subprocess.run(
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    ref_fixture.verify(work, nonce, host=True)
+    model_fixture.verify(work, nonce, host=True)
     return trace.stdout.splitlines()
 
 
@@ -169,12 +198,15 @@ def run(args):
         check_coverage(scripts, visited)
         counts = {}
         refs = False
+        model = False
         if args.game:
             counts = validate_game(
                 work, args.game, args.nonce, args.classic, args.classic_pid
             )
-            refs = game_refs(args.game, args.nonce, args.require_refs)
-    report = list(rows(scripts, visited, counts, bool(args.game), bound, refs))
+            model = game_model(args.game, args.nonce, args.require_model)
+            # The model verifier checks the complete Ref capture with the same nonce.
+            refs = model or game_refs(args.game, args.nonce, args.require_refs)
+    report = list(rows(scripts, visited, counts, bool(args.game), bound, refs, model))
     if len(report) != audit.TOTAL:
         raise ValueError("Incomplete report")
     summary = {
@@ -193,6 +225,7 @@ def run(args):
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
+        "remastered_model_cases": sum(r["remastered_model_cases"] for r in report),
         "first_static_gaps": dict(
             Counter(
                 r["first_static_gap"].split("@")[0]
@@ -223,9 +256,16 @@ def main():
     parser.add_argument(
         "--require-refs", action="store_true", help="Require Phase 13 game evidence"
     )
+    parser.add_argument(
+        "--require-model",
+        action="store_true",
+        help="Require Phase 14 game evidence including Ref probes",
+    )
     args = parser.parse_args()
     if args.require_refs and not args.game:
         parser.error("--require-refs needs game evidence")
+    if args.require_model and not args.game:
+        parser.error("--require-model needs game evidence")
     evidence = (args.game, args.nonce, args.classic, args.classic_pid)
     if any(v is not None for v in evidence) and not all(evidence):
         parser.error("Provide all four comparison options or none")

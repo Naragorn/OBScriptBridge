@@ -33,7 +33,7 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
-for unit in world_plan world_native world_request gate_plan gate_place gate_native gate_state \
+for unit in model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
             encounter_place encounter_native encounter_trial; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
     "$work/$unit"
@@ -60,6 +60,8 @@ for file in chain_vm chain generator rooms vm; do
 done
 "${CXX:-clang++}" "${flags[@]}" tests/ref_test.cpp "${objects[@]}" -o "$work/ref"
 "$work/ref"
+"${CXX:-clang++}" "${flags[@]}" tests/object_test.cpp "${objects[@]}" -o "$work/object"
+"$work/object"
 "${CXX:-clang++}" "${flags[@]}" tests/rooms_test.cpp "${objects[@]}" -o "$work/rooms"
 "$work/rooms" "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/world_generation_test.cpp "${objects[@]}" -o "$work/world-generation"
@@ -76,6 +78,11 @@ python3 tests/chain_walks.py "$work/walks" "$expanded"
 "$work/unit" "$base/pair.bin"
 "${CXX:-clang++}" "${flags[@]}" tests/host.cpp src/suite.cpp "${objects[@]}" -lcrypto -o "$work/host"
 python3 tools/ref_fixture.py --esp "$esp" --out "$expanded"
+python3 tools/model_fixture.py --esp "$esp" --out "$expanded"
+if (( $# == 2 )); then
+    python3 tools/model_overlay.py --esp "$esp" --altar "$altar" --out "$work/model-overlay"
+    echo "923f8dea8c5ef4723645b2dc1929ed5b5aa4f789131a64948bfa45ee38edc606  $work/model-overlay/OBScriptBridge.esp" | sha256sum --check
+fi
 for variant in base expanded; do
     root=$work/$variant
     nonce=$(openssl rand -hex 16)
@@ -85,7 +92,7 @@ for variant in base expanded; do
     grep -Fxq 'restored 0 0' "$root/quest.txt"
     grep -Fxq 'PASS 12' "$root/quest.txt"
     if [[ $variant == expanded ]]; then
-        python3 tools/ref_fixture.py --verify "$root" --nonce "$nonce" --host
+        python3 tools/model_fixture.py --verify "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
         python3 tools/verify_rooms.py "$root" --nonce "$nonce" --host
         grep -Fxq 'PASS 20' "$root/generator.txt"
@@ -97,23 +104,31 @@ for variant in base expanded; do
         exit 1
     fi
 done
-for name in corrupt stale; do
-    root="$work/ref-$name"
+for name in ref-corrupt ref-stale model-corrupt model-stale model-missing-refs; do
+    root="$work/$name"
     mkdir "$root"
-    cp "$expanded/"{pair.bin,cases.bin,nonce.txt,refs.bin} "$root/"
-    if [[ $name == stale ]]; then
-        echo old > "$root/refs.txt"
-    else
-        printf '?' | dd of="$root/refs.bin" conv=notrunc status=none
+    cp "$expanded/"{pair.bin,cases.bin,nonce.txt} "$root/"
+    probe=refs
+    if [[ $name == model-* ]]; then
+        probe=model
+        cp "$expanded/model.bin" "$root/"
+    fi
+    if [[ $name != model-missing-refs ]]; then
+        cp "$expanded/refs.bin" "$root/"
+    fi
+    if [[ $name == *-stale ]]; then
+        echo old > "$root/$probe.txt"
+    elif [[ $name == *-corrupt ]]; then
+        printf '?' | dd of="$root/$probe.bin" conv=notrunc status=none
     fi
     if "$work/host" "$root" 2>/dev/null; then
-        echo "Accepted $name Ref probe"
+        echo "Accepted $name probe"
         exit 1
     fi
-    if [[ $name == stale ]]; then
-        grep -Fxq old "$root/refs.txt"
+    if [[ $name == *-stale ]]; then
+        grep -Fxq old "$root/$probe.txt"
     else
-        test ! -f "$root/refs.txt"
+        test ! -f "$root/$probe.txt"
     fi
 done
 mkdir "$work/invalid"

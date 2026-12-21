@@ -182,7 +182,7 @@ Binding resolve(std::uintptr_t base) {
                 reinterpret_cast<std::uintptr_t>(condition) == base + 0x068cb120,
             "unexpected native quest condition");
     return Binding::discover(pointer(reinterpret_cast<void *>(base + 0x09480018), 0),
-                             reinterpret_cast<Lookup>(base + 0x066114b0), condition);
+                             lookupForBuild(base), condition);
 }
 } // namespace
 

@@ -3,6 +3,7 @@
 #include "fixture.hpp"
 #include "generator.hpp"
 #include "live.hpp"
+#include "model_probe.hpp"
 #include "ref_fixture.hpp"
 #include "rooms.hpp"
 #include "world_generation.hpp"
@@ -97,6 +98,36 @@ void checkRefs(const fs::path &root, const std::string &id, Word pid, const Pair
     out.open(proof, std::ios::binary);
     out << "REF13 " << id << ' ' << pid << ' ' << slots.id() << '\n';
     probe::exercise(raw, pair.quest, slots.id(), out);
+    out.close();
+}
+void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlots &slots) {
+    auto input = root / "model.bin", proof = root / "model.txt";
+    require(!fs::exists(proof), "previous model trace");
+    if (!fs::exists(input))
+        return;
+    require(fs::exists(root / "refs.bin"), "missing reference probes");
+    auto raw = read(input, 300);
+    require(digest(raw) == "2a9c1e2f64b16ce2ae1a985b72926de6d4d314c582c80323934b5e836458a3df",
+            "unexpected key selector bytecode");
+    native::Lookup lookup = nullptr;
+#ifdef _WIN32
+    auto content = root;
+    for (int i = 0; i < 5; ++i)
+        content = content.parent_path();
+    auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
+    require(pid && hashFile(esp, 10377) ==
+                       "923f8dea8c5ef4723645b2dc1929ed5b5aa4f789131a64948bfa45ee38edc606",
+            "unexpected model overlay");
+    lookup = native::lookupForBuild(reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)));
+#else
+    require(!pid, "host cannot claim native model evidence");
+#endif
+    std::ofstream out;
+    out.exceptions(std::ios::failbit | std::ios::badbit);
+    out.open(proof, std::ios::binary);
+    out << "MODEL14 " << id << ' ' << pid << ' ' << slots.id()
+        << (lookup ? " native\n" : " host\n");
+    probe::selection::exercise(raw, slots.id(), lookup, out);
     out.close();
 }
 void checkChain(const fs::path &root, const std::string &id, Word pid, const Pair &pair,
@@ -198,6 +229,7 @@ void suite(const fs::path &root, Word pid, Word runtime, Word message, QuestSlot
     out << "PASS " << n << "\n";
     out.close();
     checkRefs(root, id, pid, pair, slots);
+    checkModel(root, id, pid, slots);
     checkChain(root, id, pid, pair, slots, inputs);
 }
 } // namespace bridge
