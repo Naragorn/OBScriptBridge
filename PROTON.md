@@ -117,6 +117,9 @@ supports the copied-save trial.
 [Phase 16](PHASE16.md#reproduce) uses that player overlay in a fresh
 profile. The extra `effects16.txt` token enables a separate sequence that
 consumes two keys in the copied game. Keep the token out of read-only trials.
+[Phase 17](PHASE17.md#reproduce) uses the player overlay with a fresh
+`play17.txt` token and no `effects16.txt`. It checks actual passage through
+the gate. Activate only the supplies and leave the lock to the bridge.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

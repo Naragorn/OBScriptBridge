@@ -5,6 +5,12 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 17 · PlayGroup](PHASE17.md)** ran the original opening function
+through its return in Remastered. Without the gold key the player stopped
+at the closed gate. With both keys the script consumed only gold, animated
+the switch and gate, and the player walked through. The private trial
+uses the switch's verified parent to find the gate and leaves XP disabled.
+
 **[Phase 16 · RemoveItem and MessageEx](PHASE16.md)** ran the original
 opening function six times on the player in Remastered. Four calls showed
 the missing key in the HUD. Two consumed one matching key each and reached
@@ -115,7 +121,7 @@ The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE16.md#reproduce) to get one local result
+[Run the script audit](PHASE17.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -161,6 +167,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For the complete gold opening path and passage, see [Phase 17](PHASE17.md#reproduce).
 For player messages and key consumption, see [Phase 16](PHASE16.md#reproduce).
 For read-only container and player tests, see [Phase 15](PHASE15.md#reproduce).
 For the original key selector, see [Phase 14](PHASE14.md#reproduce).

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="548" viewBox="0 0 1240 548" font-family="DejaVu Sans,sans-serif">
+<title>Player position before and after the original opening function</title>
+<desc>Westward movement stopped at X 25.37 with the wrong key. After the gold key was consumed the player passed the gate at zero and reached X minus 845.58. Points are samples on the same corridor, separated into two rows.</desc>
+<rect width="1240" height="548" fill="#101c29"/>
+<text x="52" y="46" font-size="17" font-weight="700" fill="#67e4c0" text-anchor="start">OBSCRIPTBRIDGE    /    PHASE 17</text>
+<text x="1188" y="46" font-size="17" font-weight="400" fill="#b7cde0" text-anchor="end">REMASTERED    /    SEED 1871</text>
+<text x="50" y="102" font-size="37" font-weight="700" fill="#eef5fc" text-anchor="start">The gold key clears the passage</text>
+<text x="52" y="139" font-size="21" font-weight="400" fill="#b7cde0" text-anchor="start">Both walks started at X = 512 and followed the same corridor west at Y = 4096.</text>
+<line x1="106" y1="181" x2="106" y2="438" stroke="#35485b" stroke-width="1" stroke-dasharray="5 6"/>
+<text x="106" y="466" font-size="18" font-weight="500" fill="#b7cde0" text-anchor="middle">512</text>
+<line x1="299.28" y1="181" x2="299.28" y2="438" stroke="#35485b" stroke-width="1" stroke-dasharray="5 6"/>
+<text x="299.28" y="466" font-size="18" font-weight="500" fill="#b7cde0" text-anchor="middle">256</text>
+<line x1="492.56" y1="181" x2="492.56" y2="438" stroke="#b7cde0" stroke-width="2" stroke-dasharray="5 6"/>
+<text x="492.56" y="466" font-size="18" font-weight="500" fill="#eef5fc" text-anchor="middle">Gate  ·  0</text>
+<line x1="685.84" y1="181" x2="685.84" y2="438" stroke="#35485b" stroke-width="1" stroke-dasharray="5 6"/>
+<text x="685.84" y="466" font-size="18" font-weight="500" fill="#b7cde0" text-anchor="middle">−256</text>
+<line x1="879.12" y1="181" x2="879.12" y2="438" stroke="#35485b" stroke-width="1" stroke-dasharray="5 6"/>
+<text x="879.12" y="466" font-size="18" font-weight="500" fill="#b7cde0" text-anchor="middle">−512</text>
+<line x1="1072.4" y1="181" x2="1072.4" y2="438" stroke="#35485b" stroke-width="1" stroke-dasharray="5 6"/>
+<text x="1072.4" y="466" font-size="18" font-weight="500" fill="#b7cde0" text-anchor="middle">−768</text>
+<text x="106" y="219" font-size="23" font-weight="700" fill="#ffcb78" text-anchor="start">Silver only</text>
+<line x1="106" y1="259" x2="1160" y2="259" stroke="#2c4156" stroke-width="6"/>
+<line x1="106" y1="259" x2="473.41" y2="259" stroke="#ffcb78" stroke-width="6"/>
+<circle cx="106" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 10, X = 512</title></circle>
+<circle cx="167.4" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 11, X = 430.669434</title></circle>
+<circle cx="406.69" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 12, X = 113.737854</title></circle>
+<circle cx="473.41" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 13, X = 25.3674755</title></circle>
+<circle cx="473.41" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 14, X = 25.3674755</title></circle>
+<circle cx="473.41" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 15, X = 25.3674755</title></circle>
+<circle cx="473.41" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 16, X = 25.3674755</title></circle>
+<circle cx="473.41" cy="259" r="8" fill="#ffcb78" stroke="#101c29" stroke-width="3"><title>Step 17, X = 25.3674755</title></circle>
+<text x="106" y="352" font-size="23" font-weight="700" fill="#67e4c0" text-anchor="start">Gold consumed</text>
+<line x1="106" y1="392" x2="1160" y2="392" stroke="#2c4156" stroke-width="6"/>
+<line x1="106" y1="392" x2="1130.97" y2="392" stroke="#67e4c0" stroke-width="6"/>
+<circle cx="106" cy="392" r="8" fill="#67e4c0" stroke="#101c29" stroke-width="3"><title>Step 22, X = 512</title></circle>
+<circle cx="173.12" cy="392" r="8" fill="#67e4c0" stroke="#101c29" stroke-width="3"><title>Step 23, X = 423.105743</title></circle>
+<circle cx="411.15" cy="392" r="8" fill="#67e4c0" stroke="#101c29" stroke-width="3"><title>Step 24, X = 107.831879</title></circle>
+<circle cx="652.54" cy="392" r="8" fill="#67e4c0" stroke="#101c29" stroke-width="3"><title>Step 25, X = -211.899658</title></circle>
+<circle cx="892.15" cy="392" r="8" fill="#67e4c0" stroke="#101c29" stroke-width="3"><title>Step 26, X = -529.261963</title></circle>
+<circle cx="1130.97" cy="392" r="8" fill="#67e4c0" stroke="#101c29" stroke-width="3"><title>Step 27, X = -845.579346</title></circle>
+<text x="537" y="219" font-size="21" font-weight="600" fill="#ffcb78" text-anchor="start">Stopped at X = 25.37 for five samples</text>
+<text x="1143" y="352" font-size="21" font-weight="600" fill="#67e4c0" text-anchor="end">Reached X = −845.58</text>
+<text x="52" y="517" font-size="17" font-weight="400" fill="#b7cde0" text-anchor="start">Dots show recorded positions. Repeated samples at the same position overlap.</text>
+<text x="1188" y="517" font-size="17" font-weight="400" fill="#b7cde0" text-anchor="end">Player X in game units</text>
+</svg>
