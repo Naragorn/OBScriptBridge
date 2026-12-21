@@ -5,6 +5,11 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 12 · Compatibility audit](PHASE12.md)** scans all 1,899 MOO
+scripts. The host entered 24 complete bodies and fragments of three
+more. Two functions have direct classic versus Remastered comparisons.
+The audit reports 1,872 scripts without an observed VM run.
+
 **[Phase 11 · Saving and returning](PHASE11.md)** checks the silver
 encounter before and after looting. Two quickloads, a fresh process
 and a trip out of the cell preserved the expected actor and inventory
@@ -85,13 +90,9 @@ The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
 
-**After the proof of concept.** Build a single automated compatibility run
-over all 1,899 distinct SCPT records in the pinned local MOO 5.0.7 ESP.
-Report a row per FormID with the first unsupported instruction or missing
-dependency, the paths actually executed and the available comparison with
-classic xOBSE. Count decoding, execution and verified behavior separately.
-Require all 1,899 results, including errors and skipped scripts, before
-publishing coverage. The current targeted probes cover only the outpost work.
+[Run the script audit](PHASE12.md#reproduce) to get one local result
+per FormID, with the first known obstacle, observed host statement offsets
+and optional comparisons with retained classic and Remastered evidence.
 
 ## Run locally
 
