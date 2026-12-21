@@ -5,10 +5,15 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
-**[Phase 12 · Compatibility audit](PHASE12.md)** scans all 1,899 MOO
-scripts. The host entered 24 complete bodies and fragments of three
-more. Two functions have direct classic versus Remastered comparisons.
-The audit reports 1,872 scripts without an observed VM run.
+**[Phase 13 · Ref arguments and results](PHASE13.md)** ran six original
+functions in Remastered. All 38 calls returned the expected form or number.
+The host bound all 1,018 signatures containing a Ref parameter. Across all
+1,899 scripts the host entered 30 full bodies and three fragments. Binding
+checks only the function header and its local variables.
+
+**[Phase 12 · Compatibility audit](PHASE12.md)** established the baseline
+of 24 full bodies and three fragments. Two functions have direct classic
+versus Remastered comparisons.
 
 **[Phase 11 · Saving and returning](PHASE11.md)** checks the silver
 encounter before and after looting. Two quickloads, a fresh process
@@ -90,7 +95,7 @@ The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE12.md#reproduce) to get one local result
+[Run the script audit](PHASE13.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -136,6 +141,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For the six Ref probes, see [Phase 13](PHASE13.md#reproduce).
 For save and re-entry checks, see [Phase 11](PHASE11.md#reproduce).
 For enemies, boss loot and keys, follow [Phase 10](PHASE10.md#reproduce).
 For interactive gates alone, follow [Phase 9](PHASE9.md#reproduce). For the
