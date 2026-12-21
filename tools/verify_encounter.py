@@ -14,6 +14,7 @@ import verify_dynamic
 import verify_gate_objects
 import verify_gates
 import verify_rooms
+import world_fixture
 
 
 class Group(NamedTuple):
@@ -100,7 +101,7 @@ def actor(fields):
     return v
 
 
-def readings(text, nonce, pid, tid, seed, group):
+def readings(text, nonce, pid, tid, seed, group, *, position_cell=world_fixture.CELL):
     # Keep the Phase 9 control, step, player, cell and clock checks intact.
     lines = text.split("\n")
     extra = []
@@ -113,11 +114,13 @@ def readings(text, nonce, pid, tid, seed, group):
         lines[i] = " ".join(fields[:26])
         actors = tuple(actor(fields[j : j + 11]) for j in range(28, len(fields), 11))
         extra.append((quantity(fields[26]), quantity(fields[27]), actors))
-    route = list(verify_gates.readings("\n".join(lines), nonce, pid, tid, seed))
+    route = list(
+        verify_gates.readings(
+            "\n".join(lines), nonce, pid, tid, seed, position_cell=position_cell
+        )
+    )
     points = (r for r in route if r.state is not None)
     samples = [Sample(r, *data) for r, data in zip(points, extra, strict=True)]
-    if not samples or any(samples[0].point.state):
-        raise ValueError("Missing initial closed, idle gate with no keys")
     return route, samples
 
 
@@ -299,7 +302,15 @@ def passage(route, gate_y):
     raise ValueError("Missing walk through the opened gate")
 
 
-def verify(root, nonce, esp, moo, altar, seed):
+class Scene(NamedTuple):
+    group: Group
+    arena: Arena
+    gate_y: int
+    route: list[verify_gates.Reading]
+    samples: list[Sample]
+
+
+def load_scene(root, nonce, esp, moo, altar, seed, *, position_cell=world_fixture.CELL):
     if seed not in GROUPS:
         raise ValueError("Unknown encounter seed")
     group = GROUPS[seed]
@@ -324,14 +335,26 @@ def verify(root, nonce, esp, moo, altar, seed):
     )
     verify_gate_objects.check(text("gate.txt"), nonce, pid, tid, quest, seed)
     arena = placement(text("actor.txt"), nonce, pid, tid, quest, seed, group)
-    route, samples = readings(text("state.log"), nonce, pid, tid, seed, group)
-    gate_y = 4096 + offset
+    route, samples = readings(
+        text("state.log"), nonce, pid, tid, seed, group, position_cell=position_cell
+    )
+    return Scene(group, arena, 4096 + offset, route, samples)
+
+
+def check_run(scene):
+    group, arena, gate_y, route, samples = scene
+    if not samples or any(samples[0].point.state):
+        raise ValueError("Missing initial closed, idle gate with no keys")
     plate(samples, gate_y)
     battle(samples, group, arena)
     loot(samples, group)
     unlock(samples, group, gate_y)
     passage(route, gate_y)
     return len(samples)
+
+
+def verify(root, nonce, esp, moo, altar, seed):
+    return check_run(load_scene(root, nonce, esp, moo, altar, seed))
 
 
 def main():

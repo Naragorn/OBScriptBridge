@@ -43,7 +43,7 @@ class Reading(NamedTuple):
     state: State | None
 
 
-def readings(text, nonce, pid, tid, seed):
+def readings(text, nonce, pid, tid, seed, *, position_cell=world_fixture.CELL):
     prefix = f"{nonce} {pid} {tid} "
     rows = text.split("\n")
     header = ["armed", "ready", f"1 build {seed} 91", "2 inspect 91"]
@@ -68,7 +68,8 @@ def readings(text, nonce, pid, tid, seed):
             not tick.isdecimal()
             or not last < int(tick) < 2**64
             or player != "20"
-            or cell != str(world_fixture.CELL)
+            or cell
+            != str(position_cell if command == "position" else world_fixture.CELL)
         ):
             raise ValueError("Invalid clock, player or host cell")
         last = int(tick)
