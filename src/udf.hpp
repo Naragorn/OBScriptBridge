@@ -107,6 +107,20 @@ struct EffectSink {
     ~EffectSink() = default;
 };
 
+// A synchronous caller can supply a calling reference, an explicit external
+// function binding and quest variables. No implicit player fallback.
+class Environment;
+struct World {
+    virtual Form caller(const Environment &env) const = 0;
+    virtual void play(Word owner, Word group, Word flags) = 0;
+    virtual bool binds(Word source) const = 0;
+    virtual Datum invoke(const Environment &env, Word source, std::span<const Datum> args) = 0;
+    virtual int scalar(Word owner, Word slot) const = 0;
+
+  protected:
+    ~World() = default;
+};
+
 // Carries only value identities. A caller can distinguish reaching the next
 // unsupported statement from a completed function or a decoding error.
 struct PendingCommand final : Error {
@@ -124,12 +138,14 @@ class Environment {
     const ObjectSource *objects;
     const InventorySource *inventory;
     EffectSink *effects;
+    World *world;
 
   public:
     explicit Environment(std::span<const Mapping> forms, std::span<const Script> scripts = {},
                          const ObjectSource *source = nullptr,
-                         const InventorySource *items = nullptr, EffectSink *commands = nullptr)
-        : objects(source), inventory(items), effects(commands) {
+                         const InventorySource *items = nullptr, EffectSink *commands = nullptr,
+                         World *context = nullptr)
+        : objects(source), inventory(items), effects(commands), world(context) {
         require(epoch != 0, "invalid reference generation");
         std::set<Word> unique;
         for (auto [source, id] : forms)
@@ -141,6 +157,11 @@ class Environment {
     Environment(const Environment &) = delete;
     Environment &operator=(const Environment &) = delete;
     bool canApplyEffects() const { return effects != nullptr; }
+    bool hasWorld() const { return world != nullptr; }
+    World &context() const {
+        require(world, "missing calling context");
+        return *world;
+    }
     EffectSink &sink() const {
         require(effects, "unbound effect");
         return *effects;
@@ -240,10 +261,10 @@ class Activation {
         auto entry = link(index);
         return entry.variable ? read(entry.value).form() : env.resolve(entry.value);
     }
-    const Script &target(Word index) const {
+    Word target(Word index) const {
         auto entry = link(index);
-        require(!entry.variable, "dynamic function target");
-        return env.lookup(entry.value);
+        require(!entry.variable && entry.value, "dynamic or missing function target");
+        return entry.value;
     }
     void bind(Reader &body, std::span<const Datum> args) {
         require(args.size() <= maxArgs, "argument limit");

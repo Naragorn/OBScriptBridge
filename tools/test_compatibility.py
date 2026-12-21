@@ -31,6 +31,41 @@ def record(code, references=(), declarations=(), slots=0):
 
 
 class CompatibilityTest(unittest.TestCase):
+    def test_only_the_opener_can_animate_the_bound_gate(self):
+        refs = [(b"SCRV", struct.pack("<I", n)) for n in (2, 5)]
+        refs.append((b"SCRO", struct.pack("<I", 0x01538432)))
+        forward = struct.pack("<HHci", 2, 3, b"n", 1)
+
+        def gap(form=audit.OPEN, switch=forward, gate=forward, owner=2):
+            code = function(
+                line(0x160E, b"\x02\0\x04\0a %nf\x02\0"),
+                line(0x1013, switch),
+                struct.pack("<HH", 0x1C, owner),
+                line(0x1013, gate),
+                line(0x1883, b"\x01\x05\x00R\x03\x00\x00"),
+            )
+            body = record(code, refs, [(2, 0), (5, 0)], 5)
+            script = audit.collect([("SCPT", form, body)], expected=1)[form]
+            self.assertFalse(script.error)
+            return script.blocker
+
+        self.assertEqual(gap(), "unbound-call-01538432@62")
+        self.assertEqual(gap(form=99), "opcode-160E@17")
+        for owner in (1, 3):
+            self.assertEqual(gap(owner=owner), "reference-prefix@45")
+        for bad in [
+            forward[:-1],
+            forward + b"\0",
+            b"\x01" + forward[1:],
+            forward.replace(b"\x03", b"\x04"),
+            forward.replace(b"n", b"s"),
+            forward[:-4] + bytes(4),
+            forward[:-1] + b"\x80",
+        ]:
+            with self.subTest(operands=bad):
+                self.assertEqual(gap(switch=bad), "opcode-1013@32")
+                self.assertEqual(gap(gate=bad), "reference-prefix@45")
+
     def test_only_the_opener_can_advance_past_valid_effects(self):
         refs = [(b"SCRV", struct.pack("<I", n)) for n in (2, 4)]
         refs.append((b"SCRO", struct.pack("<I", 20)))

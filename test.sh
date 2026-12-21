@@ -33,7 +33,7 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
-for unit in native_remove key_name model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
+for unit in native_play native_remove key_name model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
             encounter_place encounter_native encounter_trial; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
     "$work/$unit"
@@ -82,7 +82,7 @@ python3 tools/model_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/inventory_fixture.py --esp "$esp" --out "$expanded"
 "${CXX:-clang++}" "${flags[@]}" tests/inventory_test.cpp "${objects[@]}" -o "$work/inventory"
 "$work/inventory" "$expanded/inventory.bin"
-for unit in effects effect_probe; do
+for unit in effects effect_probe play_probe; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" "${objects[@]}" -o "$work/$unit"
     "$work/$unit" "$expanded/inventory.bin"
 done
@@ -103,7 +103,7 @@ for variant in base expanded; do
     grep -Fxq 'restored 0 0' "$root/quest.txt"
     grep -Fxq 'PASS 12' "$root/quest.txt"
     if [[ $variant == expanded ]]; then
-        python3 tools/verify_effects.py "$root" --nonce "$nonce" --host
+        python3 tools/verify_play.py "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
         python3 tools/verify_rooms.py "$root" --nonce "$nonce" --host
         grep -Fxq 'PASS 20' "$root/generator.txt"
@@ -116,13 +116,13 @@ for variant in base expanded; do
     fi
 done
 for name in ref-corrupt ref-stale model-corrupt model-stale model-missing-refs \
-            inventory-corrupt inventory-stale inventory-missing-model effects-stale; do
+            inventory-corrupt inventory-stale inventory-missing-model effects-stale play-stale; do
     root="$work/$name"
     mkdir "$root"
     cp "$expanded/"{pair.bin,cases.bin,nonce.txt} "$root/"
     probe=refs
-    if [[ $name == effects-stale ]]; then
-        probe=effects
+    if [[ $name == effects-stale || $name == play-stale ]]; then
+        probe=${name%-stale}
         cp "$expanded/"{inventory,model}.bin "$root/"
     elif [[ $name == inventory-* ]]; then
         probe=inventory

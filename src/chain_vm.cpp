@@ -309,7 +309,10 @@ struct Machine {
         if (typed) {
             // Arguments can contain X Call expressions before the callee starts.
             require(nesting < 8, "nested argument limit");
-            auto &script = typed->target(ref);
+            auto source = typed->target(ref);
+            auto &env = typed->env;
+            bool external = env.hasWorld() && env.context().binds(source);
+            auto *script = external ? nullptr : &env.lookup(source);
             std::array<Datum, udf::maxArgs> values{};
             require(count <= values.size(), "call argument limit");
             ++nesting;
@@ -317,8 +320,13 @@ struct Machine {
                 values[i] = scalar(extended(in.field()));
             --nesting;
             in.end();
-            return runTyped(typed->env, script, std::span(values).first(count), nesting,
-                            *remaining);
+            auto args = std::span(values).first(count);
+            if (script)
+                return runTyped(env, *script, args, nesting, *remaining);
+            auto result = env.context().invoke(env, source, args);
+            if (result.isForm())
+                env.check(result.form());
+            return result;
         }
         std::array<double, 7> arguments{};
         require(count <= arguments.size(), "call argument limit");
@@ -440,9 +448,16 @@ struct Machine {
             else if (op == 'r' && typed) {
                 auto receiver = in.u16();
                 require(receiver, "empty object command receiver");
-                in.expect('X');
-                auto cmd = in.u16();
-                st.push(command(cmd, {in.take(in.u16())}, receiver));
+                auto token = in.byte();
+                if (token == 's') {
+                    auto owner = typed->reference(receiver);
+                    require(owner.id(), "null scalar owner");
+                    st.push(typed->env.context().scalar(owner.id(), in.u16()));
+                } else {
+                    require(token == 'X', "unexpected reference operand");
+                    auto cmd = in.u16();
+                    st.push(command(cmd, {in.take(in.u16())}, receiver));
+                }
             } else if (op == 'r') {
                 require(in.u16() == questRef(), "wrong scalar quest");
                 in.expect('s');
@@ -583,8 +598,7 @@ struct Machine {
             auto start = body;
             auto [receiver, op, line] = statement(body);
             // Stop before an unsupported effect. It must not be counted as dispatched.
-            bool effect = typed && typed->env.canApplyEffects() &&
-                          (op == udf::removeItem || op == udf::messageEx);
+            bool effect = udf::supportedEffect(typed, op);
             if (!effect && (receiver || (typed && op >= 0x1000 && op != 0x1883 && op != 0x1884 &&
                                          op != 0x1765))) {
                 auto pos = static_cast<Word>(f.script.code.size() - start.tail.size());

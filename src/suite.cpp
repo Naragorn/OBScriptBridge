@@ -5,6 +5,7 @@
 #include "generator.hpp"
 #include "inventory_probe.hpp"
 #include "live.hpp"
+#include "play_probe.hpp"
 #include "ref_fixture.hpp"
 #include "rooms.hpp"
 #include "world_generation.hpp"
@@ -106,6 +107,7 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     auto items = root / "inventory.bin", results = root / "inventory.txt";
     const bool inventory = fs::exists(items);
     require(!fs::exists(root / "effects.txt"), "previous effect trace");
+    require(!fs::exists(root / "play.txt"), "previous opening trace");
     require(!fs::exists(results), "previous inventory trace");
     require(!inventory || fs::exists(input), "missing model probe");
     require(!fs::exists(proof), "previous model trace");
@@ -158,6 +160,10 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
         out.open(root / "effects.txt", std::ios::binary);
         out << "EFFECT16 " << id << " 0 " << slots.id() << " host\n";
         probe::effects::host(opener, slots.id(), out);
+        out.close();
+        out.open(root / "play.txt", std::ios::binary);
+        out << "PLAY17 " << id << " 0 " << slots.id() << " host\n";
+        probe::play::host(opener, slots.id(), out);
         out.close();
 #endif
     }

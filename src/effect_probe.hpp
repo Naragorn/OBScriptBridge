@@ -56,7 +56,7 @@ template <class Backend> class Trial final : public udf::InventorySource, public
                 "unexpected key consumption");
         acted = true;
         game.remove(container, item, quantity);
-        evidence = "remove 1 stop227";
+        evidence = "remove 1";
     }
     const std::string &result() const {
         require(acted && !evidence.empty(), "missing key effect");
@@ -106,6 +106,8 @@ std::string run(Bytes raw, Word quest, Word step, std::string_view request, Back
         for (int n : balance)
             result << ' ' << n;
     result << ' ' << trial.result();
+    if (before[color])
+        result << " stop227";
     return result.str();
 }
 

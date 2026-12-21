@@ -18,6 +18,8 @@ from keyhole_script import GET_KEY, OPEN
 TOTAL = 1899
 MAX_PARAMETERS = 10
 MAX_LOCALS = 96
+# Opening function only. Forward and a literal flag of one.
+PLAY_FORWARD = struct.pack("<HHci", 2, 3, b"n", 1)
 # The two VMs dispatch these outer statements. Their operands, variable
 # bindings and nested commands have considerably narrower support.
 STATEMENTS = {
@@ -212,6 +214,17 @@ def removal_shape(command, receiver, refs):
     )
 
 
+def prefixed_effect(opcode, command, receiver, refs):
+    if opcode == 0x1052:
+        return removal_shape(command, receiver, refs)
+    # The opener resolves the parent gate into local slot 5.
+    return (
+        opcode == 0x1013
+        and refs[receiver - 1] == (b"SCRV", 5)
+        and command[4:] == PLAY_FORWARD
+    )
+
+
 def scan(script, refs, *, effects=False):
     code = script.code
     if not code.startswith(line_header := b"\x1d\0\0\0"):
@@ -232,12 +245,17 @@ def scan(script, refs, *, effects=False):
             # The second word is a reference index, not a byte count.
             if not 1 <= size <= len(refs) or cursor + 4 > len(code):
                 raise ValueError("invalid reference prefix")
-            if struct.unpack_from("<H", code, cursor)[0] in (0x10, 0x11, 0x1C, 0x1D):
+            opcode, payload = struct.unpack_from("<HH", code, cursor)
+            if opcode in (0x10, 0x11, 0x1C, 0x1D):
                 raise ValueError("missing reference command")
-            if effects and removal_shape(code[cursor : cursor + 14], size, refs):
-                # The trace counts the prefix and command as one dispatch.
-                script.ops[cursor] = 0x1052
-                cursor += 14
+            after = cursor + 4 + payload
+            if after > len(code):
+                raise ValueError("truncated reference command")
+            if effects and prefixed_effect(opcode, code[cursor:after], size, refs):
+                # The trace counts the pair at its prefix. Keep both records
+                # in the static scan for the outer statement inventory.
+                script.ops[cursor] = opcode
+                cursor = after
                 continue
             reason(script, offset, "reference-prefix")
             continue
@@ -257,7 +275,10 @@ def scan(script, refs, *, effects=False):
             leading_command(script, offset, op, line, refs)
         elif op == 0x1883:
             call(script, offset, line, refs)
-        elif effects and op == 0x160E and message_shape(line, refs):
+        elif effects and (
+            (op == 0x160E and message_shape(line, refs))
+            or (op == 0x1013 and line == PLAY_FORWARD)
+        ):
             continue
         elif op not in STATEMENTS:
             reason(script, offset, f"opcode-{op:04X}")
@@ -296,8 +317,7 @@ def collect(records, expected=TOTAL):
             raise ValueError(f"duplicate FormID {form:08X}")
         try:
             script = parse(body)
-            # Only OPEN has a verified effects binding. Re-evaluate that one
-            # body's diagnostic without assuming effects in ordinary callers.
+            # Only the opener receives a player, switch and linked gate.
             if form == OPEN and script.blocker.startswith("opcode-160E@"):
                 script.blocker = ""
                 scan(script, script.references, effects=True)

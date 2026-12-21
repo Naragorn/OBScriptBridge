@@ -4,7 +4,13 @@
 #include <string>
 
 namespace bridge::udf {
-constexpr Word removeItem = 0x1052, messageEx = 0x160e;
+constexpr Word playGroup = 0x1013, removeItem = 0x1052, messageEx = 0x160e;
+
+inline bool supportedEffect(const Activation *frame, Word opcode) {
+    return frame && frame->env.canApplyEffects() &&
+           (opcode == removeItem || opcode == messageEx ||
+            (opcode == playGroup && frame->env.hasWorld()));
+}
 
 // The current MessageEx subset is a single form-name substitution. Keep
 // formatting operators and native message markup out of ordinary text.
@@ -32,6 +38,18 @@ inline std::string formatName(std::string_view pattern, std::string_view name) {
 inline void effectCommand(Activation &frame, Word receiver, Word opcode, Reader args) {
     auto &effects = frame.env.sink();
     require(args.u16() == 2, "unexpected effect arity");
+    if (opcode == playGroup) {
+        auto group = args.u16();
+        args.expect('n');
+        auto flags = args.u32();
+        args.end();
+        auto &world = frame.env.context();
+        auto target = receiver ? frame.reference(receiver) : world.caller(frame.env);
+        frame.env.check(target);
+        require(target.id() && group == 3 && flags == 1, "unsupported PlayGroup");
+        world.play(target.id(), group, flags);
+        return;
+    }
     if (opcode == removeItem) {
         require(receiver, "missing inventory owner");
         args.expect('r');

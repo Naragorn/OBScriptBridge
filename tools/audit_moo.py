@@ -22,6 +22,7 @@ import ref_fixture
 import refute
 import rooms_fixture as rooms
 import verify_effects
+import verify_play
 import verify_rooms
 
 ID_DIGEST = "249bb3f86968a67e70293763184b924c0dd68fcd76f0a6926c27e5f912608b98"
@@ -70,15 +71,22 @@ def check_coverage(scripts, visits):
     if selector.entries != cases or dict(selector.counts) != hits:
         raise ValueError("Unexpected key selector dispatch counts")
     # Forty read-only checks stop on the eight matches before RemoveItem.
-    # The six player cases reach four messages and two removals. Each
-    # removal dispatches once at its prefix, then stops before PlayGroup.
+    # Six effects probes reach four messages and two stops before PlayGroup.
     opener = visits[audit.OPEN]
     expected = Counter({26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32})
     expected.update(dict.fromkeys((53, 72, 135, 184, 188, 341, 345, 358), 4))
     expected.update({26: 6, 91: 1, 141: 3, 192: 6, 198: 2, 216: 2})
-    cases = inventory_fixture.CASES + verify_effects.CASES
+    # Two gold refusals and a full opening through both animations. The
+    # gate command counts at the reference prefix, and XPloaded is zero.
+    expected.update(
+        dict.fromkeys((26, 53, 72, 135, 141, 184, 188, 192, 341, 345, 358), 2)
+    )
+    expected.update(
+        (26, 192, 198, 216, 227, 240, 270, 282, 299, 303, 337, 341, 345, 358)
+    )
+    cases = inventory_fixture.CASES + verify_effects.CASES + verify_play.CASES
     if opener.entries != cases or dict(opener.counts) != dict(expected):
-        raise ValueError("Unexpected inventory or effect dispatch counts")
+        raise ValueError("Unexpected opening function dispatch counts")
 
 
 def check_bindings(scripts, lines):
@@ -122,33 +130,67 @@ def game_inventory(game, nonce, required=False):
     return True
 
 
-def game_effects(root, nonce, *, required=False, game=None, game_nonce=None):
+def player_capture(name, verifier, root, nonce, required, *others):
     if root is None and nonce is None and not required:
         return False
     if not root or not nonce:
-        raise ValueError("Provide both --effects and --effects-nonce")
-    if game and (game.resolve() == root.resolve() or game_nonce == nonce):
-        raise ValueError("Use a separate effects directory and nonce")
-    if verify_effects.verify(root, nonce) != verify_effects.CASES:
-        raise ValueError("Incomplete Remastered effects evidence")
+        raise ValueError(f"Provide both --{name} and --{name}-nonce")
+    for path, token in others:
+        if token == nonce or (path and path.resolve() == root.resolve()):
+            raise ValueError(f"Use a separate {name} directory and nonce")
+    if verifier.verify(root, nonce) != verifier.CASES:
+        raise ValueError(f"Incomplete Remastered {name} evidence")
     return True
 
 
-def opener_results(stats, effects):
-    # Only player misses enter the message branch. Read-only misses return
-    # through the same End. check_coverage validates all counts first.
+def game_effects(root, nonce, *, required=False, game=None, game_nonce=None):
+    return player_capture(
+        "effects", verify_effects, root, nonce, required, (game, game_nonce)
+    )
+
+
+def game_play(
+    root,
+    nonce,
+    *,
+    required=False,
+    game=None,
+    game_nonce=None,
+    effects=None,
+    effects_nonce=None,
+):
+    return player_capture(
+        "play",
+        verify_play,
+        root,
+        nonce,
+        required,
+        (game, game_nonce),
+        (effects, effects_nonce),
+    )
+
+
+def opener_results(stats, effects, play):
+    # The combined host trace shares offsets across the three suites.
+    # Separate their results after verifying each transcript and all hits.
     hits = stats.counts
-    messages = hits[91] + hits[141]
-    removed = hits[198]
+    opened = hits[282]
+    play_cases = verify_play.CASES if opened else 0
+    messages = hits[91] + hits[141] - (play_cases - opened)
+    removed = hits[198] - opened
     return {
-        "host_inventory_completed": hits[358] - messages,
+        "host_inventory_completed": hits[358] - messages - play_cases,
         "host_inventory_stopped_before_remove": stats.entries - hits[358] - removed,
         "host_effect_cases": messages + removed,
         "host_effect_messages": messages,
         "host_effect_removals": removed,
         "host_effect_returned": messages,
-        "host_effect_stopped_before_play_group": hits[216],
+        "host_effect_stopped_before_play_group": hits[216] - hits[227],
         "remastered_effect_cases": verify_effects.CASES if effects else 0,
+        "host_play_cases": play_cases,
+        "host_play_dispatches": hits[227] + hits[282],
+        "host_play_opened": opened,
+        "remastered_play_cases": verify_play.CASES if play else 0,
     }
 
 
@@ -163,6 +205,7 @@ def rows(
     *,
     inventory=False,
     effects=False,
+    play=False,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -206,7 +249,7 @@ def rows(
             ),
         }
         if form == audit.OPEN:
-            row.update(opener_results(stats, effects))
+            row.update(opener_results(stats, effects, play))
         yield row
 
 
@@ -237,8 +280,8 @@ def exercise(data, scripts, host, work):
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    if verify_effects.verify_host(work, nonce) != verify_effects.CASES:
-        raise ValueError("Incomplete host effects evidence")
+    if verify_play.verify_host(work, nonce) != verify_play.CASES:
+        raise ValueError("Incomplete host PlayGroup evidence")
     return trace.stdout.splitlines()
 
 
@@ -266,6 +309,15 @@ def run(args):
         required=args.require_effects,
         game=args.game,
         game_nonce=args.nonce,
+    )
+    play = game_play(
+        args.play,
+        args.play_nonce,
+        required=args.require_play,
+        game=args.game,
+        game_nonce=args.nonce,
+        effects=args.effects,
+        effects_nonce=args.effects_nonce,
     )
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
@@ -302,6 +354,7 @@ def run(args):
             model,
             inventory=inventory,
             effects=effects,
+            play=play,
         )
     )
     if len(report) != audit.TOTAL:
@@ -320,6 +373,7 @@ def run(args):
         ),
         "game_nonce": args.nonce,
         "effects_nonce": args.effects_nonce,
+        "play_nonce": args.play_nonce,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
@@ -330,6 +384,7 @@ def run(args):
         "remastered_effect_cases": sum(
             r.get("remastered_effect_cases", 0) for r in report
         ),
+        "remastered_play_cases": sum(r.get("remastered_play_cases", 0) for r in report),
         "first_static_gaps": dict(
             Counter(
                 r["first_static_gap"].split("@")[0]
@@ -385,6 +440,17 @@ def main():
         "--require-effects",
         action="store_true",
         help="Require all six player cases via --effects DIR --effects-nonce NONCE",
+    )
+    parser.add_argument(
+        "--play", type=Path, metavar="DIR", help="Separate Phase 17 PlayGroup capture"
+    )
+    parser.add_argument(
+        "--play-nonce", metavar="NONCE", help="Independent launch nonce for --play"
+    )
+    parser.add_argument(
+        "--require-play",
+        action="store_true",
+        help="Require all three opening cases via --play DIR --play-nonce NONCE",
     )
     args = parser.parse_args()
     if args.require_refs and not args.game:

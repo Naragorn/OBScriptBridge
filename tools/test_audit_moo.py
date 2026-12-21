@@ -27,6 +27,29 @@ OPEN_HITS = {
     345: 36,
     358: 36,
 }
+PLAY_HITS = {
+    26: 49,
+    53: 38,
+    72: 6,
+    91: 1,
+    135: 6,
+    141: 5,
+    184: 6,
+    188: 38,
+    192: 49,
+    198: 3,
+    216: 3,
+    227: 1,
+    240: 1,
+    270: 1,
+    282: 1,
+    299: 1,
+    303: 1,
+    337: 1,
+    341: 39,
+    345: 39,
+    358: 39,
+}
 
 
 class ReportTest(unittest.TestCase):
@@ -91,7 +114,7 @@ class ReportTest(unittest.TestCase):
         expected = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), 48)
         expected.update({57: 12, 109: 13, 159: 11, 178: 12})
         visits[key] = Visits(48, Counter(expected))
-        visits[OPEN] = Visits(46, Counter(OPEN_HITS))
+        visits[OPEN] = Visits(49, Counter(PLAY_HITS))
         ids = b"".join(form.to_bytes(4, "little") for form in scripts)
         with (
             patch.object(audit, "TOTAL", len(scripts)),
@@ -115,13 +138,18 @@ class ReportTest(unittest.TestCase):
             visits[key] = Visits(48, Counter(expected))
             for entries, hits in [
                 (40, INVENTORY_HITS),
-                (45, OPEN_HITS),
-                (46, {**OPEN_HITS, 345: 46, 358: 46}),
-                (46, {**OPEN_HITS, 198: 10}),
-                (46, {**OPEN_HITS, 202: 2}),
-                (46, {**OPEN_HITS, 227: 2}),
-                (46, {**OPEN_HITS, 91: 3, 141: 1}),
-                (46, {**OPEN_HITS, 216: 1}),
+                (46, OPEN_HITS),
+                (48, PLAY_HITS),
+                (49, {**PLAY_HITS, 345: 49, 358: 49}),
+                (49, {**PLAY_HITS, 198: 10}),
+                (49, {**PLAY_HITS, 202: 3}),
+                (49, {**PLAY_HITS, 227: 2}),
+                (49, {**PLAY_HITS, 91: 3, 141: 3}),
+                (49, {**PLAY_HITS, 216: 1}),
+                (49, {**PLAY_HITS, 240: 0}),
+                (49, {**PLAY_HITS, 282: 0}),
+                (49, {**PLAY_HITS, 286: 1}),
+                (49, {**PLAY_HITS, 318: 1}),
             ]:
                 visits[OPEN] = Visits(entries, Counter(hits))
                 with (
@@ -129,7 +157,7 @@ class ReportTest(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     audit_moo.check_coverage(scripts, visits)
-            visits[OPEN] = Visits(46, Counter(OPEN_HITS))
+            visits[OPEN] = Visits(49, Counter(PLAY_HITS))
             for counts in [
                 {20: 16, 55: 16, 68: 16},
                 {20: 16, 55: 1, 68: 17},
@@ -295,17 +323,64 @@ class ReportTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 test(path, "nonce")
 
+    def test_play_requires_its_own_complete_game_evidence(self):
+        test = audit_moo.game_play
+        path = Path("play")
+        with patch.object(audit_moo.verify_play, "verify", return_value=3) as proof:
+            self.assertFalse(test(None, None))
+            with self.assertRaises(ValueError):
+                test(None, None, required=True)
+            for root, nonce in [(path, None), (None, "n"), (path, "")]:
+                with self.assertRaises(ValueError):
+                    test(root, nonce)
+            for other in ("game", "effects"):
+                for root, nonce in [(path.resolve(), "unique"), (Path(other), "n")]:
+                    with self.assertRaises(ValueError):
+                        test(path, "n", **{other: root, other + "_nonce": nonce})
+            proof.assert_not_called()
+            self.assertTrue(test(path, "n", required=True))
+            proof.assert_called_once_with(path, "n")
+            self.assertTrue(
+                test(
+                    path,
+                    "n",
+                    game=Path("container"),
+                    game_nonce="other",
+                    effects=Path("effects"),
+                    effects_nonce="another",
+                )
+            )
+            proof.return_value = 2
+            with self.assertRaises(ValueError):
+                test(path, "n")
+
+    def test_unobserved_opening_receives_no_host_play_credit(self):
+        for entries, hits in ((0, {}), (40, INVENTORY_HITS), (46, OPEN_HITS)):
+            (row,) = audit_moo.rows(
+                {OPEN: Script()},
+                {OPEN: Visits(entries, Counter(hits))},
+                {},
+                False,
+                {OPEN: True},
+            )
+            self.assertEqual(row["host_play_cases"], 0)
+            self.assertEqual(row["host_play_dispatches"], 0)
+            self.assertEqual(row["host_play_opened"], 0)
+            self.assertEqual(row["host_effect_cases"], 6 if entries == 46 else 0)
+
     def test_inventory_entries_completion_and_game_cases_are_separate(self):
         key = 0x01517A98
-        items = {OPEN: Script(blocker="opcode-1013@227"), key: Script()}
+        items = {OPEN: Script(blocker="unbound-call-01538432@318"), key: Script()}
         bound = dict.fromkeys(items, True)
-        visits = {OPEN: Visits(46, Counter(OPEN_HITS)), key: Visits(48)}
-        for model, inventory, effects in [
-            (False, False, False),
-            (True, False, False),
-            (True, True, False),
-            (False, False, True),
-            (True, True, True),
+        visits = {OPEN: Visits(49, Counter(PLAY_HITS)), key: Visits(48)}
+        for model, inventory, effects, play in [
+            (False, False, False, False),
+            (True, False, False, False),
+            (True, True, False, False),
+            (False, False, True, False),
+            (False, False, False, True),
+            (True, True, True, False),
+            (True, True, True, True),
         ]:
             opener, selector = audit_moo.rows(
                 items,
@@ -317,9 +392,10 @@ class ReportTest(unittest.TestCase):
                 model=model,
                 inventory=inventory,
                 effects=effects,
+                play=play,
             )
             self.assertEqual(opener["vm"], "full-body")
-            self.assertEqual(opener["entries"], 46)
+            self.assertEqual(opener["entries"], 49)
             self.assertEqual(opener["host_inventory_completed"], 32)
             self.assertEqual(opener["host_inventory_stopped_before_remove"], 8)
             self.assertEqual(opener["host_effect_cases"], 6)
@@ -328,9 +404,15 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(opener["host_effect_returned"], 4)
             self.assertEqual(opener["host_effect_stopped_before_play_group"], 2)
             self.assertEqual(opener["remastered_effect_cases"], 6 if effects else 0)
+            self.assertEqual(opener["host_play_cases"], 3)
+            self.assertEqual(opener["host_play_dispatches"], 2)
+            self.assertEqual(opener["host_play_opened"], 1)
+            self.assertEqual(opener["remastered_play_cases"], 3 if play else 0)
+            self.assertNotIn("host_play_cases", selector)
+            self.assertNotIn("remastered_play_cases", selector)
             self.assertNotIn("host_effect_cases", selector)
             self.assertNotIn("remastered_effect_cases", selector)
-            self.assertEqual(opener["first_static_gap"], "opcode-1013@227")
+            self.assertEqual(opener["first_static_gap"], "unbound-call-01538432@318")
             self.assertEqual(opener["private_adapter"], "unlock")
             self.assertEqual(
                 opener["remastered_inventory_cases"], 40 if inventory else 0

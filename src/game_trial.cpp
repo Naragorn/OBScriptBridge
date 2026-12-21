@@ -5,6 +5,7 @@
 #include "gate_state.hpp"
 #include "player_effects.hpp"
 #include "player_inventory.hpp"
+#include "player_play.hpp"
 #include "position.hpp"
 #include "storage.hpp"
 #include "suite.hpp"
@@ -31,6 +32,7 @@ struct Driver {
     int material{};
     encounter::Roster group{};
     Word quest{};
+    Word unlocks{};
     std::string nonce;
     DWORD thread{};
     UINT_PTR timer{};
@@ -192,7 +194,18 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     }
     // Only a pinned player overlay and a separate launch-specific opt-in
     // may perform effects. The timer stops on any error, with no retry.
-    require(line(driver.root / "effects16.txt") == driver.nonce, "missing effect authorization");
+    if (command == "unlock gold") {
+        require(!fs::exists(driver.root / "effects16.txt") &&
+                    line(driver.root / "play17.txt") == driver.nonce,
+                "missing gate authorization");
+        auto result = probe::play::live(driver.opener, driver.quest, driver.unlocks, base, player);
+        ++driver.unlocks;
+        record(step + " " + result);
+        return;
+    }
+    require(!fs::exists(driver.root / "play17.txt") &&
+                line(driver.root / "effects16.txt") == driver.nonce,
+            "missing effect authorization");
     record(probe::effects::live(driver.opener, driver.quest, driver.index, command, base));
 }
 
@@ -227,7 +240,7 @@ void process() {
         ++driver.index;
         return;
     }
-    if (command == "keys" || command.starts_with("effect ")) {
+    if (command == "keys" || command.starts_with("effect ") || command == "unlock gold") {
         playerStep(base, lookup, step, command);
         ++driver.index;
         return;
