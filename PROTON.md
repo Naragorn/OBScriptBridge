@@ -104,6 +104,9 @@ and before loading a disposable save.
 For [Phase 9](PHASE9.md#reproduce), replace that pool with the interactive
 fixture from `gate_fixture.py`. It changes the scripts attached to two
 stock activators. Use a fresh private profile and keep test saves isolated.
+For [Phase 10](PHASE10.md#reproduce), generate a separate encounter ESP
+for each seed. It also overrides two stock creature bases and the host
+cell's path grid. Keep both the overlay and all saves disposable.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

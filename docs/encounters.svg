@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="756" viewBox="0 0 1320 756" font-family="DejaVu Sans,sans-serif">
+<title>Two MOO encounters in Remastered</title>
+<desc>Actor positions sampled eight seconds into combat and the subsequent release of the rear gate, key transfer and passage through the keyed gate in each trial.</desc>
+<rect x="0" y="0" width="1320" height="756" rx="0" fill="#101c29" stroke="none"/>
+<text x="48" y="46" font-size="17" fill="#67e4c0" font-weight="700" text-anchor="start">OBSCRIPTBRIDGE    /    PHASE 10</text>
+<text x="1272" y="46" font-size="16" fill="#afc6db" font-weight="400" text-anchor="end">OBLIVION REMASTERED    /    MOO 5.0.7</text>
+<text x="46" y="102" font-size="42" fill="#f3f4ef" font-weight="700" text-anchor="start">From the pressure plate to the boss key</text>
+<text x="48" y="141" font-size="19" fill="#afc6db" font-weight="400" text-anchor="start">Positions sampled in combat. Each square spans 512 game units.</text>
+<circle cx="886" cy="135" r="8" fill="#67e4c0"/>
+<text x="903" y="141" font-size="17" fill="#f3f4ef" font-weight="400" text-anchor="start">Player</text>
+<circle cx="993" cy="135" r="8" fill="#ff8d70"/>
+<text x="1010" y="141" font-size="17" fill="#f3f4ef" font-weight="400" text-anchor="start">Skeleton</text>
+<path d="M1127 123l12 12-12 12-12-12Z" fill="#f3d37e"/>
+<text x="1146" y="141" font-size="17" fill="#f3f4ef" font-weight="400" text-anchor="start">Boss</text>
+<rect x="48" y="175" width="600" height="487" rx="14" fill="#172738" stroke="none"/>
+<text x="72" y="215" font-size="16" fill="#f3d37e" font-weight="700" text-anchor="start">GOLD KEY    /    SEED 1871</text>
+<text x="72" y="252" font-size="23" fill="#f3f4ef" font-weight="700" text-anchor="start">Lich and six Skeleton Champions</text>
+<rect x="93" y="294" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="93" y="340" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="93" y="386" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="93" y="432" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="93" y="478" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="93" y="524" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="139" y="294" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="139" y="340" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="139" y="386" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="139" y="432" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="139" y="478" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="139" y="524" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="185" y="294" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="185" y="340" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="185" y="386" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="185" y="432" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="185" y="478" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="185" y="524" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="231" y="294" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="231" y="340" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="231" y="386" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="231" y="432" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="231" y="478" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="231" y="524" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="277" y="294" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="277" y="340" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="277" y="386" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="277" y="432" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="277" y="478" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="277" y="524" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="145" y="292" width="34" height="5" rx="0" fill="#67e4c0" stroke="none"/>
+<text x="162" y="284" font-size="13" fill="#67e4c0" font-weight="700" text-anchor="middle">Entry</text>
+<circle cx="116" cy="537" r="8" fill="#ff8d70"/>
+<circle cx="116" cy="504" r="8" fill="#ff8d70"/>
+<circle cx="116" cy="463" r="8" fill="#ff8d70"/>
+<circle cx="162" cy="501" r="8" fill="#ff8d70"/>
+<circle cx="162" cy="464" r="8" fill="#ff8d70"/>
+<path d="M208 445l12 12-12 12-12-12Z" fill="#f3d37e"/>
+<circle cx="300" cy="318" r="8" fill="#ff8d70"/>
+<circle cx="162" cy="341" r="8" fill="#67e4c0"/>
+<text x="208" y="615" font-size="16" fill="#afc6db" font-weight="400" text-anchor="middle">8.0 s into stage 5</text>
+<text x="375" y="299" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">In combat</text>
+<text x="375" y="325" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">7 of 7 enemies</text>
+<text x="375" y="366" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">After boss death</text>
+<text x="375" y="392" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">6 alive • gate closed</text>
+<text x="375" y="433" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">No enemies left</text>
+<text x="375" y="459" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">Rear gate opens in 3.0 s</text>
+<text x="375" y="500" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">After looting</text>
+<text x="375" y="526" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">1 gold key + 1 potion</text>
+<text x="375" y="567" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">After unlocking</text>
+<text x="375" y="593" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">0 keys • 1 potion</text>
+<text x="375" y="625" font-size="18" fill="#67e4c0" font-weight="700" text-anchor="start">Crossing confirmed</text>
+<rect x="672" y="175" width="600" height="487" rx="14" fill="#172738" stroke="none"/>
+<text x="696" y="215" font-size="16" fill="#cfdeef" font-weight="700" text-anchor="start">SILVER KEY    /    SEED 66468</text>
+<text x="696" y="252" font-size="23" fill="#f3f4ef" font-weight="700" text-anchor="start">Lich Lord and three Skeleton Heroes</text>
+<rect x="694" y="317" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="694" y="363" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="694" y="409" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="694" y="455" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="694" y="501" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="740" y="317" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="740" y="363" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="740" y="409" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="740" y="455" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="740" y="501" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="786" y="317" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="786" y="363" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="786" y="409" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="786" y="455" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="786" y="501" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="832" y="317" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="832" y="363" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="832" y="409" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="832" y="455" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="832" y="501" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="878" y="317" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="878" y="363" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="878" y="409" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="878" y="455" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="878" y="501" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="924" y="317" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="924" y="363" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="924" y="409" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="924" y="455" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="924" y="501" width="46" height="46" rx="0" fill="#20364a" stroke="#3e586e"/>
+<rect x="838" y="315" width="34" height="5" rx="0" fill="#67e4c0" stroke="none"/>
+<text x="855" y="307" font-size="13" fill="#67e4c0" font-weight="700" text-anchor="middle">Entry</text>
+<circle cx="855" cy="514" r="8" fill="#ff8d70"/>
+<path d="M899 336l12 12-12 12-12-12Z" fill="#f3d37e"/>
+<circle cx="947" cy="518" r="8" fill="#ff8d70"/>
+<circle cx="947" cy="484" r="8" fill="#ff8d70"/>
+<circle cx="855" cy="364" r="8" fill="#67e4c0"/>
+<text x="832" y="615" font-size="16" fill="#afc6db" font-weight="400" text-anchor="middle">8.0 s into stage 5</text>
+<text x="999" y="299" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">In combat</text>
+<text x="999" y="325" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">4 of 4 enemies</text>
+<text x="999" y="366" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">After boss death</text>
+<text x="999" y="392" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">3 alive • gate closed</text>
+<text x="999" y="433" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">No enemies left</text>
+<text x="999" y="459" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">Rear gate opens in 3.0 s</text>
+<text x="999" y="500" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">After looting</text>
+<text x="999" y="526" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">1 silver key + 1 potion</text>
+<text x="999" y="567" font-size="16" fill="#afc6db" font-weight="400" text-anchor="start">After unlocking</text>
+<text x="999" y="593" font-size="19" fill="#f3f4ef" font-weight="700" text-anchor="start">0 keys • 1 potion</text>
+<text x="999" y="625" font-size="18" fill="#67e4c0" font-weight="700" text-anchor="start">Crossing confirmed</text>
+<text x="48" y="703" font-size="18" fill="#afc6db" font-weight="400" text-anchor="start">Deaths were triggered by console. The player took the loot in the game menu and walked through each keyed gate.</text>
+<text x="48" y="731" font-size="15" fill="#afc6db" font-weight="400" text-anchor="start">Release times compare the first recorded zero count with the first recorded open rear gate. Samples are about one second apart.</text>
+</svg>

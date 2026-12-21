@@ -5,6 +5,13 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 10 · Enemies and boss loot](PHASE10.md)** uses the pressure
+plate to wake a Lich with six Skeleton Champions or a Lich Lord with
+three Skeleton Heroes. The boss carries a healing potion and the key
+for the generated gate. Two controlled Undead encounters use MOO's
+creature lists and stats with Remastered models and native combat.
+[Compare the two encounters and their loot](docs/encounters.svg).
+
 **[Phase 9 · Interactive gates](PHASE9.md)** adds a keyed gate and a
 timed two-gate passage to the live room. The player operates a wall
 switch with E, spends a matching inventory key and walks through.
@@ -65,8 +72,9 @@ uses 13 native locals, the generator uses 63 and the room suite uses 90.
 The tests cover selected paths through MOO's map and event logic. The
 Phase 7 scene is built before launch. The Phase 8 trial assigns transforms
 from live grids before the cell loads. Both use twice the original grid pitch.
-Phase 9 translates selected MOO paths to native object scripts in
-a private overlay. Actors and loot remain outside the test.
+Phases 9 and 10 translate selected MOO paths to native object scripts in
+a private overlay. Phase 10 specializes two spawn and loot paths for
+fixed inputs. Its creature overrides affect the entire test session.
 The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
@@ -98,7 +106,7 @@ This checks the extractor, interpreter and independent verifier, including a
 mutation that changes which neighbors are visited. The host uses simulated
 quest slots and checks rollback on failures. The host writes zero for
 process, runtime and event. Its output cannot pass game-mode verification.
-To test the complete Phase 9 overlay, pass the path to Remastered's
+To test the Phase 9 and 10 overlays, pass the path to Remastered's
 `AltarESPMain.esp` as a second argument. Keep its matching `Oblivion.esm`
 in the same directory.
 
@@ -121,7 +129,8 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
-For interactive gates, follow [Phase 9](PHASE9.md#reproduce). For the
+For enemies, boss loot and keys, follow [Phase 10](PHASE10.md#reproduce).
+For interactive gates alone, follow [Phase 9](PHASE9.md#reproduce). For the
 architecture alone, follow [Phase 8](PHASE8.md#reproduce). Both can start
 from a clean profile. Use the [room procedure](PHASE6.md#reproduce) for the map probes. Keep
 that run's private inputs and results for the [walk test](PHASE7.md#reproduce).
@@ -228,6 +237,10 @@ python3 tools/compare_live.py "$classic" "$probe" \
   pieces and the [game adapter](src/world_native.hpp) places them in the
   [parked pool](tools/pool_fixture.py). The [independent verifier](tools/verify_dynamic.py)
   predicts the transforms and checks the measured route.
+* [Encounter selection](tools/encounter_rules.py) resolves creatures
+  and loot from the local lists. [Placement](src/encounter_place.hpp)
+  uses the actual quest events. The [encounter verifier](tools/verify_encounter.py)
+  checks the actors, plate stages, inventory transfer and gate passage.
 * [Native adapter](src/quest_native.cpp) checks the active plugin, quest,
   attached script, variable definitions and associated live records. Each
   getter result must agree with the live record. See [layout evidence](QUEST_NATIVE.md).
