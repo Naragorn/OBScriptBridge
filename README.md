@@ -5,6 +5,10 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 22 · All four locks](PHASE22.md)** ran MOO's gold, silver, iron and
+bronze locks. Each refused three wrong keys and took exactly one key of its
+own kind. An endurance run repeated the opening over many loads.
+
 **[Phase 21 · Saving and loading the lock](PHASE21.md)** made the lock
 follow the save. After an older save was loaded, the returned gold key
 opened the gate again. A save made after the opening kept the gate open,
@@ -145,7 +149,7 @@ The full MOO mod and normal gameplay are absent. The bridge answers one
 engine script event for one private switch and installs no general xOBSE
 commands. Use disposable profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE21.md#reproduce) to get one local result
+[Run the script audit](PHASE22.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -191,6 +195,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For all four locks, see [Phase 22](PHASE22.md#reproduce).
 For saving and loading the lock, see [Phase 21](PHASE21.md#reproduce).
 For pressing E on the lock, see [Phase 20](PHASE20.md#reproduce).
 For the original activation event, see [Phase 19](PHASE19.md#reproduce).

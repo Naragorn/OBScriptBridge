@@ -131,6 +131,9 @@ At 15 frames per second hold E for about 150 ms. A shorter press was missed.
 [Phase 21](PHASE21.md#reproduce) uses `activate21.txt` and two profiles. The
 second one starts with only the quicksave from the first.
 Hold F5 just as long and check that the save file changed.
+[Phase 22](PHASE22.md#reproduce) uses `activate22.txt` with a `--lock` overlay,
+one fresh profile per lock kind. Run the copies one after another. gamescope
+writes every screenshot to `/tmp/gamescope.png`, so two copies collide.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

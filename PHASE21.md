@@ -112,6 +112,9 @@ reports from earlier versions of the tool differ in these lines.
 
 ## Reproduce
 
+This procedure needs the plugin built from `2466c54`. Later versions expect
+the token and overlays of [Phase 22](PHASE22.md#reproduce).
+
 Keep all captures, saves and generated files private. Prepare two fresh
 private profiles as in [Phase 20](PHASE20.md#reproduce), with the same
 overlay and inputs, and authorize each run with its own nonce:
