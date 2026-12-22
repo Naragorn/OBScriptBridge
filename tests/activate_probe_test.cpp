@@ -1,4 +1,5 @@
 #include "activate_probe.hpp"
+#include <algorithm>
 #include <cassert>
 #include <fstream>
 #include <iterator>
@@ -9,7 +10,9 @@ using Code = std::vector<std::uint8_t>;
 constexpr Word quest = 0x0d000ed3, button = 0x0d000f32, gateId = 0x0d000f31;
 constexpr std::string_view goldPath = R"(MOO\Architecture\Event\KeyholeGold.nif)";
 struct Game {
-    int inventory[3]{};
+    int inventory[4]{};
+    Lock lock{};
+    bool misnamed{};
     std::string path{goldPath}, events;
     bool ignored{}, late{};
     Word linked = gateId, broken{};
@@ -17,20 +20,24 @@ struct Game {
     Word shift = 0;
     int count(Word key) const { return inventory[key - 0x0d000f40]; }
     std::string_view name(Word id) const {
-        assert(id == 0x0d000f40);
-        return "Gold Key";
+        assert(id == lock.key(0x0d000000));
+        constexpr std::string_view names[]{"Gold Key", "Silver Key", "Iron Key", "Bronze Key"};
+        return misnamed ? "Key" : names[lock.kind];
     }
     void message(std::string_view text) {
-        assert(text == "You need a Gold Key to open this lock.");
+        constexpr std::string_view texts[]{
+            "You need a Gold Key to open this lock.", "You need a Silver Key to open this lock.",
+            "You need an Iron Key to open this lock.", "You need a Bronze Key to open this lock."};
+        assert(misnamed || text == texts[lock.kind]);
         events += 'M';
         if (late)
             ++inventory[1];
     }
     void remove(Word owner, Word key, Word amount) {
-        assert(owner == 20 && key == 0x0d000f40 && amount == 1);
+        assert(owner == 20 && key == lock.key(0x0d000000) && amount == 1);
         events += 'R';
         if (!ignored)
-            --inventory[0];
+            --inventory[lock.kind];
     }
     void check(Word ref) const {
         require((ref == gateId || ref == button) && ref != broken, "invalid target");
@@ -247,6 +254,61 @@ void loads(Bytes event, Bytes opener) {
     reject([&] { press(1, 0); });
     assert(!latch.open && !latch.writes);
 }
+// Every lock takes its own key alone, whatever else the player carries.
+void kinds(Bytes event, Bytes opener) {
+    constexpr std::string_view files[]{"Gold", "Silver", "Iron", "Bronze"};
+    for (Word kind = 0; kind < 4; ++kind) {
+        Game game;
+        game.lock = {kind, 4};
+        game.path = R"(MOO\Architecture\Event\Keyhole)" + std::string(files[kind]) + ".nif";
+        Latch latch;
+        auto press = [&](std::array<int, 4> keys) {
+            std::copy(keys.begin(), keys.end(), game.inventory);
+            game.events.clear();
+            auto row =
+                probe::activate::saved(event, opener, quest, game, latch, nullptr, game.lock);
+            assert(row.starts_with("activate 218107603 20 218107698 218107697 " +
+                                   std::to_string(218107712 + kind) + " 141495 " +
+                                   std::to_string(std::min(kind + 1, Word{3})) + " "));
+            return row.substr(row.find("6e6966 ") + 7);
+        };
+        assert(press({}) == "0 0 0 0 0 0 0 0 0 0 0 message" && game.events == "M");
+        game.misnamed = true;
+        reject([&] { press({}); }, "unexpected activation effect");
+        game.misnamed = false;
+        std::array<int, 4> wrong{2, 3, 4, 5};
+        wrong[kind] = 0;
+        auto list = [](std::array<int, 4> keys) {
+            std::string out;
+            for (int n : keys)
+                out += std::to_string(n) + " ";
+            return out;
+        };
+        assert(press(wrong) == list(wrong) + list(wrong) + "0 0 0 message" && !latch.open);
+        auto all = wrong, left = wrong;
+        all[kind] = 2;
+        left[kind] = 1;
+        assert(press(all) == list(all) + list(left) + "0 1 2 remove" && game.events == "RSG");
+        assert(press(left) == list(left) + list(left) + "1 1 0 idle" && game.events.empty());
+        // The overlay and the model must name the same kind. Otherwise
+        // neither a key nor the latch changes.
+        for (Word other = 0; other < 4; ++other) {
+            if (other == kind)
+                continue;
+            game.path = "X\\Keyhole" + std::string(files[other]) + ".nif";
+            latch = {};
+            reject([&] { press(all); }, "unexpected key query");
+            assert(game.events.empty() && !latch.open && game.inventory[kind] == 2);
+            latch = {true};
+            reject([&] { press(all); }, "wrong key selected");
+        }
+    }
+    Game game;
+    udf::Instance state;
+    for (Lock bad : {Lock{1, 3}, Lock{3, 3}, Lock{4, 4}, Lock{0, 5}, Lock{0, 0}})
+        reject([&] { probe::activate::press(event, opener, quest, game, state, nullptr, bad); },
+               "unknown lock kind");
+}
 Code file(const char *path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
@@ -261,4 +323,5 @@ int main(int argc, char **argv) {
     failures(event, opener);
     presses(event, opener);
     loads(event, opener);
+    kinds(event, opener);
 }

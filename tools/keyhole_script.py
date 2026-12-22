@@ -289,9 +289,19 @@ def stock_switch(esm):
 
 
 def dispatch(
-    esp: Path, script_id: int, gold: int, silver: int, *, esm=None, supplies=True
+    esp: Path,
+    script_id: int,
+    gold: int,
+    silver: int,
+    *,
+    esm=None,
+    supplies=True,
+    materials=("gold", "silver"),
 ) -> bytes:
-    """Bind four persistent REFRs to an override of the stock wall switch ACTI."""
+    """Bind four persistent REFRs to an override of the stock wall switch ACTI.
+
+    Other materials give the first and second lock another key and message.
+    """
     owners = (0x01000F32, 0x01000F39, 0x01000F3A, 0x01000F3B)
     if min(gold, silver) <= 0 or len({script_id, gold, silver, *owners}) != 7:
         raise ValueError("Invalid dispatch IDs")
@@ -300,8 +310,8 @@ def dispatch(
         raise ValueError("Unexpected stock wall switch bindings")
     refs = [*refs, gold, silver, *owners]
     actions = [
-        lock_lines(specialize(esp, "gold"), 11, 13, 1, 10),
-        lock_lines(specialize(esp, "silver"), 11, 14, 1, 10),
+        lock_lines(specialize(esp, materials[0]), 11, 13, 1, 10),
+        lock_lines(specialize(esp, materials[1]), 11, 14, 1, 10),
         grant_lines(11, 13) if supplies else [],
         grant_lines(11, 14) if supplies else [],
     ]

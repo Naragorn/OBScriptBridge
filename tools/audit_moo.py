@@ -23,6 +23,7 @@ import refute
 import rooms_fixture as rooms
 import verify_activate
 import verify_effects
+import verify_locks
 import verify_play
 import verify_press
 import verify_rooms
@@ -252,14 +253,15 @@ def game_press(args):
     )
 
 
-def game_saves(args):
-    """Check one trial that spans two processes, each with its own capture."""
-    roots, nonces = args.saves, args.saves_nonces
-    if roots is None and nonces is None and not args.require_saves:
-        return False
+def several(args, name, *, saves=()):
+    """Return captures that belong to one trial, each separate from the rest."""
+    roots, nonces = getattr(args, name), getattr(args, f"{name}_nonces")
+    if roots is None and nonces is None and not getattr(args, f"require_{name}"):
+        return None
     if not roots or not nonces or not all(nonces):
-        raise ValueError("Provide both --saves and --saves-nonces")
+        raise ValueError(f"Provide both --{name} and --{name}-nonces")
     others = [
+        *saves,
         (args.game, args.nonce),
         (args.effects, args.effects_nonce),
         (args.play, args.play_nonce),
@@ -268,11 +270,26 @@ def game_saves(args):
         (args.press, args.press_nonce),
     ]
     for root, nonce in zip(roots, nonces, strict=True):
-        separate("saves", root, nonce, others)
+        separate(name, root, nonce, others)
         others.append((root, nonce))
+    return roots, nonces
+
+
+def game_saves(args):
+    found = several(args, "saves")
+    if not found:
+        return False
+    roots, nonces = found
     if verify_saves.verify(*roots, nonces) != verify_saves.CASES:
         raise ValueError("Incomplete Remastered saves evidence")
     return True
+
+
+def game_locks(args):
+    """Return the number of presses on all four locks and in the endurance run."""
+    earlier = zip(args.saves or (), args.saves_nonces or (), strict=True)
+    found = several(args, "locks", saves=earlier)
+    return verify_locks.verify_all(*found) if found else 0
 
 
 def opener_results(stats, effects, play):
@@ -318,6 +335,7 @@ def rows(
     activate=False,
     press=False,
     saves=False,
+    locks=0,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -370,6 +388,7 @@ def rows(
             row["remastered_activate_cases"] = verify_activate.CASES if activate else 0
             row["remastered_press_cases"] = verify_press.CASES if press else 0
             row["remastered_save_cases"] = verify_saves.CASES if saves else 0
+            row["remastered_lock_cases"] = locks
         yield row
 
 
@@ -452,6 +471,7 @@ def player_evidence(args):
         game_activate(args),
         game_press(args),
         game_saves(args),
+        game_locks(args),
     )
 
 
@@ -475,6 +495,7 @@ def summarize(args, report, counts, bound):
         "activate_nonce": args.activate_nonce,
         "press_nonce": args.press_nonce,
         "saves_nonces": args.saves_nonces,
+        "locks_nonces": args.locks_nonces,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
@@ -496,6 +517,7 @@ def summarize(args, report, counts, bound):
             r.get("remastered_press_cases", 0) for r in report
         ),
         "remastered_save_cases": sum(r.get("remastered_save_cases", 0) for r in report),
+        "remastered_lock_cases": sum(r.get("remastered_lock_cases", 0) for r in report),
         "first_static_gaps": dict(
             Counter(
                 r["first_static_gap"].split("@")[0]
@@ -507,7 +529,7 @@ def summarize(args, report, counts, bound):
 
 
 def run(args):
-    effects, play, search, activate, press, saves = player_evidence(args)
+    effects, play, search, activate, press, saves, locks = player_evidence(args)
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
         raise ValueError("Expected the pinned MOO 5.0.7 ESP")
@@ -548,6 +570,7 @@ def run(args):
             activate=activate,
             press=press,
             saves=saves,
+            locks=locks,
         )
     )
     if len(report) != audit.TOTAL:
@@ -581,6 +604,28 @@ def saves_arguments(parser):
         "--require-saves",
         action="store_true",
         help="Require all nine presses via --saves FIRST SECOND --saves-nonces N1 N2",
+    )
+
+
+def locks_arguments(parser):
+    names = ("GOLD", "SILVER", "IRON", "BRONZE", "ENDURANCE")
+    parser.add_argument(
+        "--locks",
+        type=Path,
+        nargs=5,
+        metavar=names,
+        help="Separate Phase 22 captures of the four locks and the endurance run",
+    )
+    parser.add_argument(
+        "--locks-nonces",
+        nargs=5,
+        metavar=tuple(f"N{i}" for i in range(1, 6)),
+        help="Independent launch nonces for --locks",
+    )
+    parser.add_argument(
+        "--require-locks",
+        action="store_true",
+        help="Require all five captures via --locks and --locks-nonces",
     )
 
 
@@ -678,6 +723,7 @@ def arguments():
         help="Require all four presses via --press DIR --press-nonce NONCE",
     )
     saves_arguments(parser)
+    locks_arguments(parser)
     return parser
 
 

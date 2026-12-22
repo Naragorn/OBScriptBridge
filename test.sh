@@ -105,6 +105,19 @@ if (( $# == 2 )); then
     echo "225e405a17e75e6436fa84b5d5f8369ae210bb6fd568700b5063b157b03df359  $work/reverse-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/activate-overlay" --order reverse --keyhole gold
     echo "ea48ed59e76679ad684427ec34e8c79edcbf2645dc840eeae901e4fc8389ea5b  $work/activate-overlay/OBScriptBridge.esp" | sha256sum --check
+    while read -r kind digest; do
+        python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/lock-$kind" --lock "$kind"
+        echo "$digest  $work/lock-$kind/OBScriptBridge.esp" | sha256sum --check
+    done <<'LOCKS'
+gold 44ddbeb142539810dd59846c54eca7249d2319f405dca7cd740eaf400ef5a08a
+silver 840782ecbfb744063bf3bf5d356ece37569a33f6dbcc4165af4d65971d4d8efc
+iron 6d7ca1c7b98c2db83db75768b9e7b1cd361fd942a8c95b512a77492665e4845c
+bronze 09a4d2f841e8e507eb706fdc59573fe69282291f4c0ce53d4e5f928c8206e31b
+LOCKS
+    # The plugin derives the kind from the position in this list.
+    known=$(sed -n '/^Lock overlayLock/,/^}/p' src/game_trial.cpp | grep -oE '[0-9a-f]{64}' | paste -sd' ')
+    built=$(cd "$work" && sha256sum lock-{gold,silver,iron,bronze}/OBScriptBridge.esp | cut -d' ' -f1 | paste -sd' ')
+    [[ $known == "$built" ]]
     python3 tools/inventory_overlay.py --esp "$esp" --altar "$altar" --out "$work/inventory-overlay"
     echo "61b64a6f3b198f2cc173199f29e40587e5af66fbe592df40219e625b6792a26a  $work/inventory-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/model_overlay.py --esp "$esp" --altar "$altar" --out "$work/model-overlay"
@@ -253,7 +266,7 @@ with open(sys.argv[1], encoding="ascii") as source:
     summary = json.load(source)["summary"]
 live = {k: v for k, v in summary.items() if k.startswith(("remastered_", "classic_"))}
 nonces = {k: v for k, v in summary.items() if k.endswith(("_nonce", "_nonces"))}
-if len(live) < 8 or len(nonces) != 7 or any(live.values()) or any(nonces.values()):
+if len(live) < 8 or len(nonces) != 8 or any(live.values()) or any(nonces.values()):
     raise SystemExit("Host audit claims game evidence")
 PYTHON
 echo 'Host checks passed'

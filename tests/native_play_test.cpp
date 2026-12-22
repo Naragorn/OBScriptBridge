@@ -37,7 +37,7 @@ struct State {
     Block<0x138> button, door;
     Block<0x28> extra, link, locals;
     Block<0x88> script;
-    Block<1134> code;
+    Block<1136> code;
     Word material, lock, at, target{}, calls{}, missing{};
     bool success = true, consume = true;
 
@@ -139,6 +139,33 @@ void dispatch() {
         reject([&] { action.play(doorId, 3, 1); });
         assert(s.calls == 4);
     }
+}
+
+void kinds() {
+    constexpr Word sizes[]{1134, 1134, 1135, 1136}, starts[]{277, 279, 278, 279};
+    for (Word kind = 0; kind < 4; ++kind) {
+        State s;
+        std::array<unsigned char, 13> data;
+        std::memcpy(data.data(), s.code.data.data() + 277, 13);
+        std::memset(s.code.data.data() + 277, 0, 13);
+        std::memcpy(s.code.data.data() + starts[kind], data.data(), 13);
+        s.script.put(0x38, sizes[kind]);
+        s.at = starts[kind];
+        state = &s;
+        auto make = [&](Lock lock, Word event = 44) {
+            return PlayGroup(quest, lookup, {&params, execute}, event, lock);
+        };
+        for (Word id : {gold, doorId}) {
+            s.target = id;
+            make({kind, 4}).play(id, 3, 1);
+            for (Word other = 0; other < 4; ++other)
+                if (other != kind)
+                    reject([&] { make({other, 4}).play(id, 3, 1); });
+        }
+        assert(s.calls == 2);
+        reject([&] { make({kind, 4}, 43); });
+    }
+    reject([] { PlayGroup(quest, lookup, {&params, execute}, 44, {2, 3}); });
 }
 
 void model() {
@@ -258,6 +285,7 @@ void table() {
 
 int main() {
     dispatch();
+    kinds();
     model();
     input();
     bindings();

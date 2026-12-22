@@ -3,7 +3,8 @@
 #include <sstream>
 
 namespace bridge::gate {
-template <class Reader> std::string snapshot(const Reader &reader, Word quest, int material) {
+template <class Reader>
+std::string snapshot(const Reader &reader, Word quest, int material, Word keys = 3) {
     require(material == 43 || material == 44, "unsupported gate event");
     Word prefix = quest & 0xff000000u;
     std::ostringstream result;
@@ -26,6 +27,8 @@ template <class Reader> std::string snapshot(const Reader &reader, Word quest, i
         append(0xf33, slot);
     append(0xf3a, 1);
     append(0xf3b, 1);
+    if (keys == 4)
+        result << " " << reader.count(prefix | 0xf42) << " " << reader.count(prefix | 0xf43);
     return result.str();
 }
 } // namespace bridge::gate

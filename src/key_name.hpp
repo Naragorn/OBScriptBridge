@@ -8,7 +8,7 @@ namespace bridge::native {
 inline std::string_view keyName(Lookup lookup, Word quest, Word key) {
     auto prefix = quest & 0xff000000;
     require(lookup && prefix && prefix != 0xff000000 && quest == (prefix | 0xed3) &&
-                key >= (prefix | 0xf40) && key <= (prefix | 0xf42),
+                key >= (prefix | 0xf40) && key <= (prefix | 0xf43),
             "invalid private key name binding");
     auto *owner = lookup(quest);
     checkForm(owner, quest, 0x3b);

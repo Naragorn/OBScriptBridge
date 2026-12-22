@@ -41,16 +41,16 @@ template <class F> void reject(F attempt) {
 }
 void identity() {
     owner.form(quest, 0x3b);
-    for (Word i = 0; i < 3; ++i) {
+    for (Word i = 0; i < 4; ++i) {
         key.form(first + i, 0x27);
-        const char *names[] = {"My Gold Key", "My Silver Key", "My Iron Key"};
+        const char *names[] = {"My Gold Key", "My Silver Key", "My Iron Key", "My Bronze Key"};
         auto size = static_cast<std::uint16_t>(std::strlen(names[i]));
         key.name(names[i], size, size);
         auto view = keyName(lookup, quest, first + i);
         assert(view == names[i] && view.data() == names[i]);
     }
     key.name("Key", 3, 5);
-    for (Word id : {first - 1, first + 3, first ^ 0x1000000}) {
+    for (Word id : {first - 1, first + 4, first ^ 0x1000000}) {
         key.form(id, 0x27);
         reject([&] { keyName(lookup, quest, id); });
     }

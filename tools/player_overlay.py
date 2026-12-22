@@ -9,9 +9,11 @@ import hashlib
 from pathlib import Path
 
 import gate_fixture as gates
+import keyhole_script
 import model_overlay
 import pilot_fixture as pilot
 import quest_fixture
+from plate_script import plate
 from quest_fixture import field, record
 
 
@@ -50,6 +52,30 @@ def generate(altar, esp, material=None):
     )
 
 
+def locked(altar, esp, material):
+    """Supply all four MOO keys and one lock of the given material.
+
+    The lock takes its material from the model alone. The first supply switch
+    hands out its key, the second one a wrong key.
+    """
+    data = esp.read_bytes()
+    if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
+        raise ValueError("Expected the pinned MOO 5.0.7 ESP")
+    esm = altar.with_name("Oblivion.esm")
+    paths, keys = model_overlay.source_records(data, gates.template(esm, 2))
+    pair = (material, "gold" if material == "silver" else "silver")
+    first, second = (0x01000F40 + model_overlay.COLORS.index(name) for name in pair)
+    scripts = [
+        plate(gates.read_moo(esp), esm),
+        keyhole_script.dispatch(
+            esp, 0x01000F51, first, second, esm=esm, materials=pair
+        ),
+    ]
+    path = paths[model_overlay.COLORS.index(material)]
+    buttons = keyhole(gates.activators(esm, altar), path)
+    return ordered(gates.assemble(altar, scripts, buttons, keys), "reverse")
+
+
 def ordered(payload, order):
     # Keep every placed reference and ID intact. Exercise a nonmatching
     # activator before the keyed gate in either loader insertion order.
@@ -67,9 +93,15 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--order", choices=("forward", "reverse"))
     parser.add_argument("--keyhole", choices=("gold",))
+    parser.add_argument("--lock", choices=model_overlay.COLORS)
     args = parser.parse_args()
+    if args.lock and (args.order or args.keyhole):
+        parser.error("--lock fixes the order and the keyhole")
     try:
-        payload = generate(args.altar, args.esp, args.keyhole)
+        if args.lock:
+            payload = locked(args.altar, args.esp, args.lock)
+        else:
+            payload = generate(args.altar, args.esp, args.keyhole)
         if args.order:
             payload = ordered(payload, args.order)
         path = quest_fixture.write_private(args.out, payload)

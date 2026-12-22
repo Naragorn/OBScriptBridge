@@ -23,20 +23,20 @@ inline std::string live(Bytes events, Bytes open, Word quest, Word attempt, std:
 // The engine activated the switch and vouches for reach and line of sight.
 // It calls from inside its script runner, as xOBSE's own events do.
 inline std::string engine(Bytes events, Bytes open, Word quest, std::uintptr_t base, void *player,
-                          void *ref, Bytes code, std::string &evidence) {
+                          void *ref, Bytes code, Lock lock, std::string &evidence) {
     require(native::actionRef(ref) == player, "activated by another reference");
-    auto game = play::unused(quest, base);
+    auto game = play::unused(quest, base, lock);
     require(!code.empty(), "missing gate search for activation");
     play::preflight(base, quest);
     auto cell = native::Search::fromGame(base, quest);
-    SearchTrial finder(code, cell);
+    SearchTrial finder(code, cell, lock);
     native::SavedSwitch latch(game.inventory, (quest & 0xff000000) | 0xf32);
     const bool before = latch.read();
-    auto result = saved(events, open, quest, game, latch, &finder);
+    auto result = saved(events, open, quest, game, latch, &finder, lock);
     evidence = finder.trace();
     require(evidence.empty() == (before == latch.read()), "missing or unexpected gate search");
     // The attached private script had no effect during this activation either.
-    play::unused(quest, base);
+    play::unused(quest, base, lock);
     return result;
 }
 } // namespace bridge::probe::activate

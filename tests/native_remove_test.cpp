@@ -35,13 +35,27 @@ struct State {
     Block<0x138> switches[2];
     Block<0x28> extras[2], locals[2];
     Block<0x88> script;
-    Block<1134> code;
+    Block<1136> code;
     Block<0x10> chain[18];
     Block<0x20> entries[18];
     void *singleton = player.ptr();
     Word missing{}, calls{}, index{};
     bool success = true, consume = true;
     std::string text;
+    Word at = 248;
+    // Rebuild the layout that player_overlay.py --lock gives another kind.
+    void rebind(Word kind, Word size, Word start) {
+        script.put(0x38, size);
+        std::array<unsigned char, 18> data;
+        std::memcpy(data.data(), code.data.data() + 248, 18);
+        std::memset(code.data.data() + 248, 0, 18);
+        std::memcpy(code.data.data() + start, data.data(), 18);
+        keys[0].form(gold + kind, 0x27);
+        first = gold + kind;
+        at = start;
+    }
+    Word first = gold;
+    Block<0x60> spare;
     State() {
         player.form(0x14, 0x32);
         model.form(0x228b7, 0x12);
@@ -85,6 +99,12 @@ void *lookup(Word id) {
     auto &s = *state;
     if (id == s.missing)
         return nullptr;
+    if (id == s.first)
+        return s.keys[0].ptr();
+    if (id >= gold && id < gold + 4 && id != silver) {
+        s.spare.form(id, 0x27);
+        return s.spare.ptr();
+    }
     switch (id) {
     case 0x14:
         return s.player.ptr();
@@ -114,7 +134,7 @@ bool execute(const void *params, const char *data, void *player, void *container
     assert(locals == s.locals[s.index].ptr());
     if (params == &removeParams) {
         assert(static_cast<const void *>(data) == s.code.ptr());
-        assert(*cursor == (s.index ? 578u : 256u));
+        assert(*cursor == (s.index ? 578u : s.at + 8));
         auto args = reinterpret_cast<const std::uint8_t *>(data) + *cursor;
         assert(args[2] == 'r' && args[3] == 13 + s.index && args[5] == 'n' && args[6] == 1);
         if (s.consume)
@@ -154,6 +174,46 @@ void dispatch() {
     reject([&] { commands.remove(20, gold, 1); });
     reject([&] { commands.message(s.text); });
     assert(s.calls == 8);
+}
+void kinds() {
+    constexpr Word sizes[]{1134, 1134, 1135, 1136}, starts[]{248, 250, 249, 250};
+    for (Word kind = 0; kind < 4; ++kind) {
+        State s;
+        s.rebind(kind, sizes[kind], starts[kind]);
+        state = &s;
+        auto make = [&](Lock lock) {
+            return Removal(quest, lookup, &s.singleton, {&removeParams, execute},
+                           {&messageParams, execute}, lock);
+        };
+        auto commands = make({kind, 4});
+        commands.remove(20, gold + kind, 1);
+        s.text = "Test";
+        commands.message(s.text);
+        assert(s.calls == 2);
+        for (Word key = 0; key < 4; ++key)
+            if (key != kind)
+                reject([&] { commands.remove(20, gold + key, 1); });
+        // The layout of another kind does not fit.
+        for (Word other = 0; other < 4; ++other)
+            if (other != kind)
+                reject([&] { make({other, 4}).remove(20, gold + other, 1); });
+        assert(s.calls == 2);
+        for (Word i = starts[kind]; i < starts[kind] + 18; ++i) {
+            s.code.data[i] ^= 1;
+            reject([&] { commands.remove(20, gold + kind, 1); });
+            s.code.data[i] ^= 1;
+        }
+        s.script.put(0x38, sizes[kind] + 1);
+        reject([&] { commands.message("Test"); });
+        assert(s.calls == 2);
+    }
+    State s;
+    state = &s;
+    for (Lock bad : {Lock{1, 3}, Lock{4, 4}, Lock{0, 2}})
+        reject([&] {
+            Removal(quest, lookup, &s.singleton, {&removeParams, execute},
+                    {&messageParams, execute}, bad);
+        });
 }
 void malformed() {
     State s;
@@ -267,6 +327,7 @@ void table() {
 int main() {
     table();
     dispatch();
+    kinds();
     malformed();
     bindings();
 }

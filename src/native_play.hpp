@@ -10,6 +10,7 @@ class PlayGroup {
     Word prefix, buttonId;
     Lookup lookup;
     Removal::Command command;
+    Lock lock;
 
     static Removal::Command resolve(std::uintptr_t base) {
         // Steam 1.512.105. OBSE64 GameScript.cpp/.h place command 1013 at
@@ -88,11 +89,12 @@ class PlayGroup {
         auto *script = form(prefix | 0xf51, 0xd);
         auto *locals = gate::Reader::scriptLocals(button);
         require(pointer(locals, 0) == script && (field<Word>(script, 0xc) & 8) &&
-                    field<Word>(script, 0x34) == 18 && field<Word>(script, 0x38) == 1134 &&
+                    field<Word>(script, 0x34) == 18 &&
+                    field<Word>(script, 0x38) == lock.scriptSize() &&
                     field<Word>(script, 0x3c) == 6 && !field<unsigned char>(script, 0x40),
                 "unexpected switch script for animation");
         auto *code = field<const char *>(script, 0x50);
-        Word at = silver ? 599 : 277;
+        Word at = silver ? 599 : 277 + lock.moved();
         constexpr unsigned char expected[]{0x13, 0x10, 9, 0, 2, 0, 3, 0, 'n', 1, 0, 0, 0};
         require(code && !std::memcmp(code + at, expected, sizeof(expected)),
                 "changed switch animation");
@@ -100,16 +102,18 @@ class PlayGroup {
     }
 
   public:
-    PlayGroup(Word quest, Lookup find, Removal::Command play, Word material)
+    PlayGroup(Word quest, Lookup find, Removal::Command play, Word material, Lock kind = {})
         : prefix(quest & 0xff000000), buttonId(prefix | (material == 44 ? 0xf32 : 0xf39)),
-          lookup(find), command(play) {
-        require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3) && lookup &&
-                    command.params && command.execute && (material == 43 || material == 44),
+          lookup(find), command(play), lock(kind) {
+        lock.check();
+        require((lock.keys == 3 || material == 44) && prefix && prefix != 0xff000000 &&
+                    quest == (prefix | 0xed3) && lookup && command.params && command.execute &&
+                    (material == 43 || material == 44),
                 "invalid animation bindings");
     }
-    static PlayGroup fromGame(std::uintptr_t base, Word quest, Word material = 44) {
+    static PlayGroup fromGame(std::uintptr_t base, Word quest, Word material = 44, Lock kind = {}) {
         require(base, "missing animation executable");
-        return {quest, lookupForBuild(base), resolve(base), material};
+        return {quest, lookupForBuild(base), resolve(base), material, kind};
     }
 
     void check(Word receiver) const { context(receiver); }

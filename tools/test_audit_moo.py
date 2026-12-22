@@ -545,13 +545,20 @@ class ReportTest(unittest.TestCase):
 
         names = ("effects", "play", "search", "activate", "press")
         args = Namespace(
-            game=None, nonce=None, saves=None, saves_nonces=None, require_saves=False
+            game=None,
+            nonce=None,
+            saves=None,
+            saves_nonces=None,
+            require_saves=False,
+            locks=None,
+            locks_nonces=None,
+            require_locks=False,
         )
         for name in names:
             for suffix in ("", "_nonce"):
                 setattr(args, name + suffix, None)
             setattr(args, "require_" + name, False)
-        self.assertEqual(audit_moo.player_evidence(args), (False,) * 6)
+        self.assertEqual(audit_moo.player_evidence(args), (False,) * 7)
         for i, name in enumerate(names):
             module = getattr(audit_moo, "verify_" + name)
             setattr(args, name, Path(name))
@@ -559,13 +566,46 @@ class ReportTest(unittest.TestCase):
             with patch.object(module, "verify", return_value=module.CASES) as proof:
                 found = audit_moo.player_evidence(args)
             proof.assert_called_once_with(Path(name), name)
-            self.assertEqual(found, tuple(j == i for j in range(6)))
+            self.assertEqual(found, tuple(j == i for j in range(7)))
             setattr(args, name, None)
             setattr(args, name + "_nonce", None)
         args.saves, args.saves_nonces = [Path("a"), Path("b")], ["a", "b"]
         with patch.object(audit_moo.verify_saves, "verify", return_value=9):
             found = audit_moo.player_evidence(args)
-        self.assertEqual(found, (False,) * 5 + (True,))
+        self.assertEqual(found, (False,) * 5 + (True, 0))
+        args.saves = args.saves_nonces = None
+        args.locks = [Path(str(i)) for i in range(5)]
+        args.locks_nonces = [f"n{i}" for i in range(5)]
+        with patch.object(audit_moo.verify_locks, "verify_all", return_value=226) as v:
+            found = audit_moo.player_evidence(args)
+        v.assert_called_once_with(args.locks, args.locks_nonces)
+        self.assertEqual(found, (False,) * 6 + (226,))
+
+    def test_locks_require_five_independent_captures(self):
+        args = audit_moo.arguments().parse_args(
+            ["--esp", "e", "--host", "h", "--out", "o"]
+        )
+        self.assertEqual(audit_moo.game_locks(args), 0)
+        args.require_locks = True
+        with self.assertRaises(ValueError):
+            audit_moo.game_locks(args)
+        roots = [Path(str(i)) for i in range(5)]
+        nonces = [f"n{i}" for i in range(5)]
+        args.saves, args.saves_nonces = [Path("s"), Path("t")], ["s", "t"]
+        args.press, args.press_nonce = Path("p"), "p"
+        with patch.object(audit_moo.verify_locks, "verify_all") as proof:
+            for bad in (Path("s"), Path("t"), Path("p"), Path("0"), Path("4/../0")):
+                args.locks, args.locks_nonces = [*roots[:4], bad], nonces
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    audit_moo.game_locks(args)
+            for bad in ("s", "t", "p", "n0", ""):
+                args.locks, args.locks_nonces = roots, [*nonces[:4], bad]
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    audit_moo.game_locks(args)
+            for args.locks, args.locks_nonces in ((roots, None), (None, nonces)):
+                with self.assertRaises(ValueError):
+                    audit_moo.game_locks(args)
+            proof.assert_not_called()
 
     def test_event_credit_is_separate_from_the_direct_opening(self):
         items = {
@@ -618,6 +658,13 @@ class ReportTest(unittest.TestCase):
                 "remastered_save_cases",
                 9,
             ),
+            "locks": (
+                [*"abcde"],
+                "locks_nonces",
+                [*"12345"],
+                "remastered_lock_cases",
+                226,
+            ),
         }
         for name, (roots, option, nonce, _, _) in captures.items():
             argv = ["--esp", "esp", "--host", "host", "--out", "out"]
@@ -649,6 +696,7 @@ class ReportTest(unittest.TestCase):
                 patch.object(audit_moo.verify_press, "verify", return_value=4),
                 patch.object(audit_moo.verify_activate, "verify", return_value=4),
                 patch.object(audit_moo.verify_saves, "verify", return_value=9),
+                patch.object(audit_moo.verify_locks, "verify_all", return_value=226),
                 patch.object(chain, "write_private") as written,
                 patch("builtins.print"),
             ):
@@ -685,6 +733,9 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(same, opener)
         self.assertNotIn("remastered_save_cases", opener)
         self.assertEqual(saved, {**event, "remastered_save_cases": 9})
+        locked, same = audit_moo.rows(items, visits, {}, False, bound, locks=7)
+        self.assertEqual(same, opener)
+        self.assertEqual(locked, {**event, "remastered_lock_cases": 7})
 
     def test_search_requires_an_independent_capture(self):
         from argparse import Namespace

@@ -28,6 +28,13 @@ int main(int argc, char **argv) {
     cell.firstId = gateId + 3;
     probe::SearchTrial duplicate(data, cell);
     assert(duplicate.find(button) == gateId + 3);
+    for (Word kind = 1; kind < 4; ++kind) {
+        cell.firstId = button;
+        probe::SearchTrial other(data, cell, {kind, 4});
+        for (Word slot = 1717; slot <= 1720; ++slot)
+            assert(other.at(slot, 1) == (slot == 1720 - kind ? 0x228b7u : 0u));
+        assert(other.find(button) == gateId);
+    }
     cell.firstId = button;
     cell.secondId = 0;
     probe::SearchTrial missing(data, cell);

@@ -1,6 +1,7 @@
 #pragma once
 #include "effect_command.hpp"
 #include "gate_native.hpp"
+#include "lock_kind.hpp"
 #include <string_view>
 
 namespace bridge::native {
@@ -22,6 +23,7 @@ class Removal {
     Lookup lookup;
     const void *playerSlot;
     Command consume, notify;
+    Lock lock;
 
     static Command resolve(std::uintptr_t base, bool item) {
         // CommandInfo and ParamInfo in GameScript.h, checked against the
@@ -75,10 +77,10 @@ class Removal {
         }
     };
 
-    Context context(bool silver) const {
+    Context context(bool second) const {
         auto *player = form(0x14, 0x32);
         require(pointer(playerSlot, 0) == player, "wrong player singleton");
-        auto *ref = form(prefix | (silver ? 0xf39 : 0xf32), 0x31);
+        auto *ref = form(prefix | (second ? 0xf39 : 0xf32), 0x31);
         constexpr Word mask = 0x400 | 0x20 | 0x800 | 0x1000 | 0x4000;
         require(field<unsigned char>(ref, 0x131) == prefix >> 24 &&
                     (field<Word>(ref, 0xc) & mask) == 0x400 &&
@@ -90,43 +92,51 @@ class Removal {
         // 146630810 and 146630B54 require the initialized script flag.
         auto *locals = gate::Reader::scriptLocals(ref);
         require(pointer(locals, 0) == script && (field<Word>(script, 0xc) & 8) &&
-                    field<Word>(script, 0x34) == 18 && field<Word>(script, 0x38) == 1134 &&
+                    field<Word>(script, 0x34) == 18 &&
+                    field<Word>(script, 0x38) == lock.scriptSize() &&
                     field<Word>(script, 0x3c) == 6 && !field<unsigned char>(script, 0x40) &&
                     pointer(script, 0x50),
                 "unexpected key switch script");
         binding(script, 11, player);
-        binding(script, silver ? 16 : 15, ref);
+        binding(script, second ? 16 : 15, ref);
         return {player, script, locals, field<const char *>(script, 0x50)};
     }
 
   public:
-    Removal(Word quest, Lookup find, const void *slot, Command removeItem, Command message)
+    Removal(Word quest, Lookup find, const void *slot, Command removeItem, Command message,
+            Lock kind = {})
         : prefix(quest & 0xff000000), lookup(find), playerSlot(slot), consume(removeItem),
-          notify(message) {
+          notify(message), lock(kind) {
+        lock.check();
         require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3) && lookup && slot &&
                     consume.params && consume.execute && notify.params && notify.execute,
                 "invalid native player bindings");
     }
 
-    static Removal fromGame(std::uintptr_t base, Word quest) {
+    static Removal fromGame(std::uintptr_t base, Word quest, Lock kind = {}) {
         require(base, "missing player executable");
         // 146A15DE5 and 1465A8848/86A both read through the player
         // singleton slot identified in OBSE64 GameObjects.cpp.
-        return {quest, lookupForBuild(base), reinterpret_cast<const void *>(base + 0x0941f708),
-                resolve(base, true), resolve(base, false)};
+        return {quest,
+                lookupForBuild(base),
+                reinterpret_cast<const void *>(base + 0x0941f708),
+                resolve(base, true),
+                resolve(base, false),
+                kind};
     }
 
     void remove(Word owner, Word key, Word amount) const {
-        const bool silver = key == (prefix | 0xf41);
-        require(owner == 0x14 && amount == 1 && (silver || key == (prefix | 0xf40)),
+        // The three-key overlays also have a second, silver lock.
+        const bool second = lock.keys == 3 && key == (prefix | 0xf41);
+        require(owner == 0x14 && amount == 1 && (second || key == lock.key(prefix)),
                 "unexpected player key removal");
-        auto ctx = context(silver);
-        binding(ctx.script, silver ? 14 : 13, form(key, 0x27));
+        auto ctx = context(second);
+        binding(ctx.script, second ? 14 : 13, form(key, 0x27));
         // Validate the existing private switch statement, including its
         // receiver and operand. Dispatch only RemoveItem, never the switch.
-        Word start = silver ? 570 : 248;
+        Word start = second ? 570 : 248 + lock.moved();
         const std::uint8_t expected[]{0x1c, 0,   11, 0, 0x52, 0x10,
-                                      10,   0,   2,  0, 'r',  std::uint8_t(silver ? 14 : 13),
+                                      10,   0,   2,  0, 'r',  std::uint8_t(second ? 14 : 13),
                                       0,    'n', 1,  0, 0,    0};
         require(!std::memcmp(ctx.code + start, expected, sizeof(expected)),
                 "changed switch removal");

@@ -34,10 +34,10 @@ inline void preflight(std::uintptr_t base, Word quest) {
 // The switch script counts an attempt before it can consume a key, show its
 // message or set the latch. On an open latch it does nothing and leaves no
 // trace. Then only ActivationBlock keeps it off.
-inline Player unused(Word quest, std::uintptr_t base) {
+inline Player unused(Word quest, std::uintptr_t base, Lock lock = {}) {
     Player game{{native::lookupForBuild(base), quest, gate::Reader::fromGame(base),
-                 native::Removal::fromGame(base, quest)},
-                native::PlayGroup::fromGame(base, quest)};
+                 native::Removal::fromGame(base, quest, lock)},
+                native::PlayGroup::fromGame(base, quest, 44, lock)};
     auto prefix = quest & 0xff000000;
     for (Word slot : {2, 3})
         require(!game.inventory.variable(prefix | 0xf32, slot), "switch already activated");

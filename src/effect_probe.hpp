@@ -1,9 +1,11 @@
 #pragma once
+#include "lock_kind.hpp"
 #include "ref_fixture.hpp"
 #include <sstream>
 
 namespace bridge::probe::effects {
-using Counts = std::array<int, 3>;
+// Gold, silver, iron and bronze. Bronze stays zero in overlays without it.
+using Counts = std::array<int, 4>;
 struct Case {
     Word color;
     Counts before;
@@ -11,11 +13,11 @@ struct Case {
 constexpr Case trials[]{{2, {0, 0, 0}}, {0, {0, 1, 0}}, {0, {1, 1, 0}},
                         {0, {0, 1, 0}}, {1, {0, 1, 0}}, {1, {0, 0, 0}}};
 constexpr std::string_view commands[]{"effect gold", "effect silver", "effect iron"};
-constexpr Word keys[]{0x0151517c, 0x0151517d, 0x0151517e};
+inline constexpr auto &keys = Lock::sources;
 
-template <class Backend> Counts counts(Backend &game, Word prefix) {
+template <class Backend> Counts counts(Backend &game, Word prefix, Word known = 3) {
     Counts result{};
-    for (Word i = 0; i < 3; ++i)
+    for (Word i = 0; i < known; ++i)
         result[i] = game.count(prefix | (0xf40 + i));
     return result;
 }
@@ -104,7 +106,7 @@ std::string run(Bytes raw, Word quest, Word step, std::string_view request, Back
     std::ostringstream result;
     result << step << ' ' << request << ' ' << quest << " 20 " << target.loaded;
     for (auto balance : {before, after})
-        for (int n : balance)
+        for (int n : std::span(balance).first(3))
             result << ' ' << n;
     result << ' ' << trial.result();
     if (before[color])

@@ -34,10 +34,12 @@ struct Driver {
     std::vector<std::uint8_t> events;
     udf::Instance keyhole;
     int material{};
+    Lock lock{};
     encounter::Roster group{};
     Word quest{};
     Word unlocks{};
     Word presses{};
+    Word ignored{};
     std::string nonce;
     DWORD thread{};
     UINT_PTR timer{};
@@ -108,6 +110,19 @@ void publishEncounter(native::Lookup lookup, world::Layout &layout, std::ostream
     }
 }
 
+// The overlays of player_overlay.py --lock, one per kind and in that order.
+Lock overlayLock(const std::string &digest) {
+    constexpr std::string_view known[]{
+        "44ddbeb142539810dd59846c54eca7249d2319f405dca7cd740eaf400ef5a08a",
+        "840782ecbfb744063bf3bf5d356ece37569a33f6dbcc4165af4d65971d4d8efc",
+        "6d7ca1c7b98c2db83db75768b9e7b1cd361fd942a8c95b512a77492665e4845c",
+        "09a4d2f841e8e507eb706fdc59573fe69282291f4c0ce53d4e5f928c8206e31b"};
+    for (Word i = 0; i < std::size(known); ++i)
+        if (digest == known[i])
+            return {i, 4};
+    return {};
+}
+
 void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
     require(!driver.inputs.data.empty() && !driver.published, "missing or consumed room inputs");
     auto content = driver.root;
@@ -115,7 +130,9 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
         content = content.parent_path();
     const auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
     const auto digest = hashFile(esp, 65536);
+    driver.lock = overlayLock(digest);
     const bool activating =
+        driver.lock.keys == 4 ||
         digest == "ea48ed59e76679ad684427ec34e8c79edcbf2645dc840eeae901e4fc8389ea5b";
     require(activating == fs::exists(driver.root / "activate.bin"), "wrong activation overlay");
     if (activating)
@@ -215,8 +232,9 @@ void *trialPlayer(native::Lookup lookup) {
     auto *cell = lookup(0x302f4);
     native::checkForm(cell, 0x302f4, 0x30);
     require(native::pointer(player, 0x80) == cell, "player outside test cell");
-    auto iron = (driver.quest & 0xff000000) | 0xf42;
-    native::checkForm(lookup(iron), iron, 0x27);
+    // The older overlays lack the bronze key, the last of the four.
+    auto last = (driver.quest & 0xff000000) | (0xf3f + driver.lock.keys);
+    native::checkForm(lookup(last), last, 0x27);
     return player;
 }
 
@@ -232,9 +250,9 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     // may perform effects. The timer stops on any error, with no retry.
     require((command == "activate") == !driver.events.empty(), "wrong command for this overlay");
     if (command == "activate") {
-        require(!fs::exists(driver.root / "effects16.txt") &&
+        require(driver.lock.keys == 3 && !fs::exists(driver.root / "effects16.txt") &&
                     !fs::exists(driver.root / "play17.txt") &&
-                    !fs::exists(driver.root / "activate21.txt") &&
+                    !fs::exists(driver.root / "activate22.txt") &&
                     line(driver.root / "activate19.txt") == driver.nonce,
                 "missing activation authorization");
         std::string evidence;
@@ -313,7 +331,7 @@ void process() {
             require(driver.material && driver.index > 2, "missing gate trial");
             reading.replace(step.size() + 1, 8, command);
             const auto gates = gate::Reader::fromGame(base);
-            reading += gate::snapshot(gates, driver.quest, driver.material);
+            reading += gate::snapshot(gates, driver.quest, driver.material, driver.lock.keys);
             if (driver.group.count)
                 reading += encounter::snapshot(encounter::Reader::fromGame(base), gates,
                                                driver.quest, driver.group);
@@ -375,12 +393,24 @@ void onPress(void *ref) noexcept {
         const auto tick = GetTickCount64();
         const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
         auto lookup = native::lookupForBuild(base);
-        auto *player = trialPlayer(lookup);
         const Word button = (driver.quest & 0xff000000) | 0xf32;
         require(lookup(button) == ref, "activated a stale switch");
+        // MOO's script shows a message only to the player. Another activator
+        // without the key changes nothing. One with the key would open the
+        // gate in MOO. That case is not supported and does nothing here.
+        const auto *actor = native::actionRef(ref);
+        if (actor != lookup(0x14)) {
+            // Name the gate that the trial uses, and nothing else. The other
+            // pointer may be null or stale, so never read through it.
+            const Word gate = button - 1;
+            record("ignored " + std::to_string(++driver.ignored) + " " + std::to_string(tick) +
+                   " " + std::to_string(actor && actor == lookup(gate) ? gate : 0));
+            return;
+        }
+        auto *player = trialPlayer(lookup);
         std::string evidence;
         auto result = probe::activate::engine(driver.events, driver.opener, driver.quest, base,
-                                              player, ref, driver.search, evidence);
+                                              player, ref, driver.search, driver.lock, evidence);
         recordSearch(evidence);
         record("press " + std::to_string(++driver.presses) + " " + std::to_string(tick) + " " +
                result);
@@ -389,11 +419,13 @@ void onPress(void *ref) noexcept {
 
 // Listen for the player's own activations instead of requests.
 void listen(std::uintptr_t base) {
-    require(!fs::exists(driver.root / "activate20.txt"), "expired listener authorization");
-    const auto token = driver.root / "activate21.txt";
+    require(!fs::exists(driver.root / "activate20.txt") &&
+                !fs::exists(driver.root / "activate21.txt"),
+            "expired listener authorization");
+    const auto token = driver.root / "activate22.txt";
     if (!fs::exists(token))
         return;
-    require(!driver.events.empty() && line(token) == driver.nonce &&
+    require(driver.lock.keys == 4 && !driver.events.empty() && line(token) == driver.nonce &&
                 !fs::exists(driver.root / "effects16.txt") &&
                 !fs::exists(driver.root / "play17.txt") &&
                 !fs::exists(driver.root / "activate19.txt"),
@@ -401,7 +433,7 @@ void listen(std::uintptr_t base) {
     const Word button = (driver.quest & 0xff000000) | 0xf32;
     // A press on the closed lock before this point ran the attached private
     // script. The loaded save may already contain an open lock.
-    probe::play::unused(driver.quest, base);
+    probe::play::unused(driver.quest, base, driver.lock);
     native::ActivationBlock::fromGame(base, button, onPress);
     record("listen " + std::to_string(button));
 }

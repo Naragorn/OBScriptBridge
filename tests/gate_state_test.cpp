@@ -32,6 +32,9 @@ int main() {
         add(0xf39, slot);
     assert(gate::snapshot(in, a + 0xed3, 44) == " 1 2 3 4 5 6 7 8 9 10 11 12 13 14");
     assert(gate::snapshot(in, a + 0xed3, 43) == " 1 2 15 16 17 6 7 8 9 10 11 12 13 14");
+    add(0xf42, 0);
+    add(0xf43, 0);
+    assert(gate::snapshot(in, a + 0xed3, 44, 4) == " 1 2 3 4 5 6 7 8 9 10 11 12 13 14 18 19");
     for (auto material : {37, 39, 41, 42, 45}) {
         try {
             gate::snapshot(in, a + 0xed3, material);

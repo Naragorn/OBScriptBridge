@@ -46,33 +46,35 @@ inline bool opened(const udf::Instance &state) {
 }
 
 // Run the uncut OnActivate body with the player as the activating reference.
-// The gold key never enters as an argument. It only bounds the effects that
+// The lock's key never enters as an argument. It only bounds the effects that
 // the native adapter may perform if the scripts select it.
 // Any inventory and any number of activations are valid. The latch and the key
 // count alone decide which effects this activation may have.
 template <class Backend>
 std::string press(Bytes events, Bytes open, Word quest, Backend &game, udf::Instance &state,
-                  GateFinder *finder = nullptr) {
+                  GateFinder *finder = nullptr, Lock lock = {}) {
+    lock.check();
     auto prefix = quest & 0xff000000;
     require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3), "wrong event quest");
-    const auto before = effects::counts(game, prefix);
-    const bool repeat = opened(state), unlock = !repeat && before[0] > 0;
+    const auto before = effects::counts(game, prefix, lock.keys);
+    const bool repeat = opened(state), unlock = !repeat && before[lock.kind] > 0;
     auto left = before;
-    left[0] -= unlock;
-    Word button = prefix | 0xf32, gate = prefix | 0xf31, gold = prefix | 0xf40;
+    left[lock.kind] -= unlock;
+    Word button = prefix | 0xf32, gate = prefix | 0xf31, key = lock.key(prefix);
     game.check(button);
     game.check(gate);
     require(game.parent(button) == gate, "missing gate link");
-    // No bronze key exists in this overlay. A stock model stops right there.
+    // Without a bronze key in the overlay a stock model stops right there.
     const udf::Mapping links[]{{0x14, 0x14},
                                {1, button},
                                {2, gate},
                                {0x01000ed3, quest},
-                               {effects::keys[0], gold},
+                               {effects::keys[0], prefix | 0xf40},
                                {effects::keys[1], prefix | 0xf41},
-                               {effects::keys[2], prefix | 0xf42}};
-    effects::Trial trial(game, gold, before[0]);
-    play::Scene scene(game, trial, quest, finder, true, left);
+                               {effects::keys[2], prefix | 0xf42},
+                               {effects::keys[3], prefix | 0xf43}};
+    effects::Trial trial(game, key, before[lock.kind]);
+    play::Scene scene(game, trial, quest, finder, true, left, lock.keys);
     // Publish the switch locals only after every check of this activation.
     auto next = state;
     Model model(game, button);
@@ -80,25 +82,28 @@ std::string press(Bytes events, Bytes open, Word quest, Backend &game, udf::Inst
         withScript(open, 1, opener, [&](const udf::Script &unlocking) {
             withScript(events, 2, script, [&](const udf::Script &activation) {
                 const udf::Script functions[]{select, unlocking};
-                udf::Environment env(links, functions, &model, &trial, &trial, &scene);
+                udf::Environment env(std::span<const udf::Mapping>(links).first(4 + lock.keys),
+                                     functions, &model, &trial, &trial, &scene);
                 udf::event(env, activation, next, onActivate);
             });
         });
     });
-    require(next.form(keySlot) == gold, "wrong key selected");
+    require(next.form(keySlot) == key, "wrong key selected");
     const bool unlocked = opened(next);
     require(unlocked == (unlock || repeat) && scene.plays == (unlock ? 2u : 0u),
             "incomplete activation");
     require(repeat ? trial.idle()
-                   : trial.result() ==
-                         (unlock ? "remove 1" : "message You need a Gold Key to open this lock."),
+                   : trial.result() == (unlock ? "remove 1" : "message " + lock.refusal()),
             "unexpected activation effect");
-    auto after = effects::counts(game, prefix);
+    auto after = effects::counts(game, prefix, lock.keys);
     require(after == left, "wrong inventory after activation");
     std::ostringstream line;
     line << "activate " << quest << " 20 " << button << ' ' << gate << ' ' << next.form(keySlot)
-         << ' ' << model.trace() << ' ' << before[0] << ' ' << before[1] << ' ' << after[0] << ' '
-         << after[1] << ' ' << repeat << ' ' << unlocked << ' ' << scene.plays << ' '
+         << ' ' << model.trace();
+    for (auto balance : {before, after})
+        for (int n : std::span(balance).first(lock.keys == 4 ? 4 : 2))
+            line << ' ' << n;
+    line << ' ' << repeat << ' ' << unlocked << ' ' << scene.plays << ' '
          << (repeat   ? "idle"
              : unlock ? "remove"
                       : "message");
@@ -110,12 +115,12 @@ std::string press(Bytes events, Bytes open, Word quest, Backend &game, udf::Inst
 // from the model on every activation, so `open` is its only lasting state.
 template <class Backend, class Latch>
 std::string saved(Bytes events, Bytes open, Word quest, Backend &game, Latch &latch,
-                  GateFinder *finder = nullptr) {
+                  GateFinder *finder = nullptr, Lock lock = {}) {
     const bool before = latch.read();
     udf::Instance state;
     if (before)
         state = {script, (quest & 0xff000000) | 0xf32, {0., Word{}, 0., 0., 1.}};
-    auto result = press(events, open, quest, game, state, finder);
+    auto result = press(events, open, quest, game, state, finder, lock);
     if (opened(state) != before)
         latch.unlock();
     return result;
