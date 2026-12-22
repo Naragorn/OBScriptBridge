@@ -67,10 +67,7 @@ def verify_host(root, nonce):
     return CASES
 
 
-def check(text, nonce, pid, tid, quest):
-    parts = play.segments(
-        text, f"{nonce} {pid} {tid} ", quest, requests=list(expected(quest))
-    )
+def outcomes(parts):
     initial, missing, wrong, opened, repeated = parts
     play.refusals(initial, missing, wrong)
     for part in (opened, repeated):
@@ -80,16 +77,31 @@ def check(text, nonce, pid, tid, quest):
     return CASES
 
 
-def verify(root, nonce):
-    if any((root / name).exists() for name in ("effects16.txt", "play17.txt")) or (
-        root / "activate19.txt"
+def check(text, nonce, pid, tid, quest):
+    return outcomes(
+        play.segments(
+            text, f"{nonce} {pid} {tid} ", quest, requests=list(expected(quest))
+        )
+    )
+
+
+def capture(root, nonce, trial, token, others):
+    """Check one live event capture authorized by its own launch token."""
+    if any((root / name).exists() for name in others) or (
+        root / token
     ).read_bytes() != (nonce + "\n").encode("ascii"):
         raise ValueError("Require a separate launch with a fresh activation token")
     digest((root / "activate.bin").read_bytes())
-    count = check(*play.player.session(root, nonce))
+    count = trial(*play.player.session(root, nonce))
     if verify_search.evidence(root, nonce, False) != verify_search.CASES:
         raise ValueError("Incomplete gate search from the event")
     return count
+
+
+def verify(root, nonce):
+    return capture(
+        root, nonce, check, "activate19.txt", ("effects16.txt", "play17.txt")
+    )
 
 
 def main():

@@ -50,6 +50,22 @@ class Observation(NamedTuple):
         return math.hypot(r.x - x, r.y - y) <= 160 and 2040 <= r.z <= 2100
 
 
+def observe(row, prefix, step, last):
+    reading = player.sample(row, prefix, step, last)
+    return Observation(reading, float(row[len(prefix) :].split(" ")[8]))
+
+
+def approaches(parts, count):
+    """Require samples at the lock directly before and after each opening."""
+    if len(parts) != count + 1 or not all(parts):
+        raise ValueError("Missing opening calls or surrounding samples")
+    for before, after in pairwise(parts):
+        for obs in (before[-1], after[0]):
+            if not obs.near(512, GATE_Y + 88) or not obs.facing(0):
+                raise ValueError("Opening request outside the lock approach")
+    return parts
+
+
 def segments(text, prefix, quest, requests=None):
     """Split the samples at the opening requests, preserving order and identity."""
     rows = text.split("\n")
@@ -68,17 +84,10 @@ def segments(text, prefix, quest, requests=None):
         if i < len(requests) and row == f"{prefix}{step} {requests[i]}":
             result.append([])
             continue
-        reading = player.sample(row, prefix, step, last)
-        last = reading.tick
-        yaw = float(row[len(prefix) :].split(" ")[8])
-        result[-1].append(Observation(reading, yaw))
-    if len(result) != len(requests) + 1 or not all(result):
-        raise ValueError("Missing opening calls or surrounding samples")
-    for before, after in pairwise(result):
-        for obs in (before[-1], after[0]):
-            if not obs.near(512, GATE_Y + 88) or not obs.facing(0):
-                raise ValueError("Opening request outside the lock approach")
-    return result
+        obs = observe(row, prefix, step, last)
+        last = obs.reading.tick
+        result[-1].append(obs)
+    return approaches(result, len(requests))
 
 
 def state(pair, supplies=None):

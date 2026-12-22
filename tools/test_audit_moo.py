@@ -1,5 +1,7 @@
 """Report only measured dispatches and keep classic comparisons narrow."""
 
+import hashlib
+import json
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -455,16 +457,50 @@ class ReportTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 test(args)
 
-    def test_each_capture_only_supports_its_own_column(self):
+    def test_press_requires_an_independent_capture(self):
         from argparse import Namespace
 
         names = ("effects", "play", "search", "activate")
+        args = Namespace(
+            press=None,
+            press_nonce=None,
+            require_press=False,
+            game=Path("game"),
+            nonce="game",
+            **{name: Path(name) for name in names},
+            **{f"{name}_nonce": name for name in names},
+        )
+        test = audit_moo.game_press
+        self.assertFalse(test(args))
+        args.require_press = True
+        with self.assertRaises(ValueError):
+            test(args)
+        with patch.object(audit_moo.verify_press, "verify", return_value=4) as proof:
+            for other in ("game", *names):
+                for path, nonce in ((other, "own"), ("own", other), ("own", "")):
+                    args.press, args.press_nonce = Path(path), nonce
+                    with (
+                        self.subTest(path=path, nonce=nonce),
+                        self.assertRaises(ValueError),
+                    ):
+                        test(args)
+            proof.assert_not_called()
+            args.press, args.press_nonce = Path("own"), "own"
+            self.assertTrue(test(args))
+            proof.return_value = 3
+            with self.assertRaises(ValueError):
+                test(args)
+
+    def test_each_capture_only_supports_its_own_column(self):
+        from argparse import Namespace
+
+        names = ("effects", "play", "search", "activate", "press")
         args = Namespace(game=None, nonce=None)
         for name in names:
             for suffix in ("", "_nonce"):
                 setattr(args, name + suffix, None)
             setattr(args, "require_" + name, False)
-        self.assertEqual(audit_moo.player_evidence(args), (False,) * 4)
+        self.assertEqual(audit_moo.player_evidence(args), (False,) * 5)
         for i, name in enumerate(names):
             module = getattr(audit_moo, "verify_" + name)
             setattr(args, name, Path(name))
@@ -472,7 +508,7 @@ class ReportTest(unittest.TestCase):
             with patch.object(module, "verify", return_value=module.CASES) as proof:
                 found = audit_moo.player_evidence(args)
             proof.assert_called_once_with(Path(name), name)
-            self.assertEqual(found, tuple(j == i for j in range(4)))
+            self.assertEqual(found, tuple(j == i for j in range(5)))
             setattr(args, name, None)
             setattr(args, name + "_nonce", None)
 
@@ -494,6 +530,7 @@ class ReportTest(unittest.TestCase):
             self.assertFalse(event["host_bound"])
             self.assertEqual(event["host_activate_cases"], 4)
             self.assertEqual(event["remastered_activate_cases"], 4 if live else 0)
+            self.assertEqual(event["remastered_press_cases"], 0)
             self.assertNotIn("remastered_activate_cases", opener)
             self.assertEqual(opener["remastered_play_cases"], 0)
             self.assertEqual(opener["host_play_cases"], 3)
@@ -505,6 +542,70 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(opener["host_inventory_completed"], 32)
             self.assertEqual(opener["host_inventory_stopped_before_remove"], 8)
             self.assertEqual(opener["host_effect_stopped_before_play_group"], 2)
+
+    def test_each_capture_reaches_only_its_own_report_fields(self):
+        items = {ACTIVATE: Script(), OPEN: Script()}
+        for name in ("press", "activate"):
+            argv = ["--esp", "esp", "--host", "host", "--out", "out"]
+            argv += [f"--{name}", name, f"--{name}-nonce", "own", f"--require-{name}"]
+            args = audit_moo.arguments().parse_args(argv)
+            args.esp = Path(__file__)
+            digest = hashlib.sha256(args.esp.read_bytes()).hexdigest()
+
+            def exercise(_data, _scripts, _host, work):
+                (work / "bindings.txt").write_text("")
+
+            visits = {
+                ACTIVATE: Visits(4, Counter(EVENT_HITS)),
+                OPEN: Visits(52, Counter(ALL_HITS)),
+            }
+            bound = dict.fromkeys(items, False)
+            with (
+                self.subTest(name=name),
+                patch.object(pilot, "ESP_SHA256", digest),
+                patch.object(pilot, "records", return_value=()),
+                patch.object(audit_moo.audit, "TOTAL", 2),
+                patch.object(audit_moo.audit, "collect", return_value=items),
+                patch.object(audit_moo.audit, "hits", return_value=visits),
+                patch.object(audit_moo, "check_coverage"),
+                patch.object(audit_moo, "check_bindings", return_value=bound),
+                patch.object(audit_moo, "exercise", exercise),
+                patch.object(audit_moo.verify_press, "verify", return_value=4),
+                patch.object(audit_moo.verify_activate, "verify", return_value=4),
+                patch.object(chain, "write_private") as written,
+                patch("builtins.print"),
+            ):
+                audit_moo.run(args)
+                files = written.call_args.args[1]
+                report = json.loads(files["compatibility.json"])
+                for other in ("press", "activate"):
+                    own = other == name
+                    field = f"remastered_{other}_cases"
+                    summary = report["summary"]
+                    self.assertEqual(summary[field], 4 if own else 0)
+                    nonce = summary[f"{other}_nonce"]
+                    self.assertEqual(nonce, "own" if own else None)
+                    self.assertEqual(report["scripts"][0].get(field, 0), summary[field])
+                setattr(args, name, None)
+                setattr(args, f"{name}_nonce", None)
+                with self.assertRaises(ValueError):
+                    audit_moo.run(args)
+
+    def test_press_credit_changes_no_other_field(self):
+        items = {
+            ACTIVATE: Script(blocker="missing-invocation-context"),
+            OPEN: Script(),
+        }
+        visits = {
+            ACTIVATE: Visits(4, Counter(EVENT_HITS)),
+            OPEN: Visits(52, Counter(ALL_HITS)),
+        }
+        bound = dict.fromkeys(items, False)
+        event, opener = audit_moo.rows(items, visits, {}, False, bound)
+        pressed, same = audit_moo.rows(items, visits, {}, False, bound, press=True)
+        self.assertEqual(same, opener)
+        self.assertNotIn("remastered_press_cases", opener)
+        self.assertEqual(pressed, {**event, "remastered_press_cases": 4})
 
     def test_search_requires_an_independent_capture(self):
         from argparse import Namespace

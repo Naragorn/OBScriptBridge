@@ -65,4 +65,14 @@ int main(int argc, char **argv) {
     inventory.extra = true;
     reject([&] { run(10, "effect gold"); });
     assert(inventory.calls == 4);
+    // Consuming needs at least one counted key.
+    for (int owned : {0, 1, 2}) {
+        Fake game;
+        game.quantities[0] = owned;
+        probe::effects::Trial trial(game, 0x0d000f40, owned);
+        assert(trial.itemCount(0x14, 0x0d000f40) == owned);
+        auto consume = [&] { trial.remove(0x14, 0x0d000f40, 1); };
+        owned ? consume() : reject(consume);
+        assert(game.calls == (owned ? 1u : 0u));
+    }
 }

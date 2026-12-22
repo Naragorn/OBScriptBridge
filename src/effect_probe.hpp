@@ -51,7 +51,7 @@ template <class Backend> class Trial final : public udf::InventorySource, public
         evidence += text;
     }
     void remove(Word container, Word item, Word quantity) override {
-        require(read && !acted && amount == 1 && container == 0x14 && item == expected &&
+        require(read && !acted && amount >= 1 && container == 0x14 && item == expected &&
                     quantity == 1,
                 "unexpected key consumption");
         acted = true;

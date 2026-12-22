@@ -15,13 +15,14 @@ template <class Backend> class Scene final : public udf::World {
     bool linked{};
     GateFinder *finder;
     bool activated;
+    effects::Counts after;
 
   public:
     Word plays{};
     Scene(Backend &backend, const effects::Trial<Backend> &checks, Word id, GateFinder *search,
-          bool event = false)
+          bool event = false, effects::Counts left = inventory[1])
         : game(backend), trial(checks), quest(id), prefix(id & 0xff000000), finder(search),
-          activated(event) {}
+          activated(event), after(left) {}
     udf::Form caller(const udf::Environment &env) const override { return env.resolve(1); }
     udf::Form actor(const udf::Environment &env) const override {
         require(activated, "no activating reference");
@@ -46,7 +47,7 @@ template <class Backend> class Scene final : public udf::World {
     void play(Word owner, Word group, Word flags) override {
         bool gate = plays == 1;
         require(plays < 2 && linked == gate && owner == (prefix | (gate ? 0xf31 : 0xf32)) &&
-                    trial.result() == "remove 1" && effects::counts(game, prefix) == inventory[1],
+                    trial.result() == "remove 1" && effects::counts(game, prefix) == after,
                 "unexpected keyhole animation");
         game.play(owner, group, flags);
         ++plays;

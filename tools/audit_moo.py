@@ -24,6 +24,7 @@ import rooms_fixture as rooms
 import verify_activate
 import verify_effects
 import verify_play
+import verify_press
 import verify_rooms
 import verify_search
 
@@ -231,6 +232,21 @@ def game_activate(args):
     )
 
 
+def game_press(args):
+    return player_capture(
+        "press",
+        verify_press,
+        args.press,
+        args.press_nonce,
+        args.require_press,
+        (args.game, args.nonce),
+        (args.effects, args.effects_nonce),
+        (args.play, args.play_nonce),
+        (args.search, args.search_nonce),
+        (args.activate, args.activate_nonce),
+    )
+
+
 def opener_results(stats, effects, play):
     # The combined host trace shares offsets across the four suites. The
     # direct trial and the event each contribute two refusals and one opening.
@@ -272,6 +288,7 @@ def rows(
     play=False,
     search=False,
     activate=False,
+    press=False,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -322,6 +339,7 @@ def rows(
         if form == audit.ACTIVATE:
             row["host_activate_cases"] = stats.entries
             row["remastered_activate_cases"] = verify_activate.CASES if activate else 0
+            row["remastered_press_cases"] = verify_press.CASES if press else 0
         yield row
 
 
@@ -397,11 +415,11 @@ def player_evidence(args):
         effects=args.effects,
         effects_nonce=args.effects_nonce,
     )
-    return effects, play, game_search(args), game_activate(args)
+    return effects, play, game_search(args), game_activate(args), game_press(args)
 
 
 def run(args):
-    effects, play, search, activate = player_evidence(args)
+    effects, play, search, activate, press = player_evidence(args)
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
         raise ValueError("Expected the pinned MOO 5.0.7 ESP")
@@ -440,6 +458,7 @@ def run(args):
             play=play,
             search=search,
             activate=activate,
+            press=press,
         )
     )
     if len(report) != audit.TOTAL:
@@ -461,6 +480,7 @@ def run(args):
         "play_nonce": args.play_nonce,
         "search_nonce": args.search_nonce,
         "activate_nonce": args.activate_nonce,
+        "press_nonce": args.press_nonce,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
@@ -477,6 +497,9 @@ def run(args):
         ),
         "remastered_activate_cases": sum(
             r.get("remastered_activate_cases", 0) for r in report
+        ),
+        "remastered_press_cases": sum(
+            r.get("remastered_press_cases", 0) for r in report
         ),
         "first_static_gaps": dict(
             Counter(
@@ -496,7 +519,7 @@ def run(args):
     return int(any(r["error"] for r in report))
 
 
-def main():
+def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--esp", type=Path, required=True)
     parser.add_argument("--host", type=Path, required=True)
@@ -575,6 +598,25 @@ def main():
         action="store_true",
         help="Require all four activations via --activate DIR --activate-nonce NONCE",
     )
+    parser.add_argument(
+        "--press",
+        type=Path,
+        metavar="DIR",
+        help="Separate Phase 20 capture of engine activations by key press",
+    )
+    parser.add_argument(
+        "--press-nonce", metavar="NONCE", help="Independent launch nonce for --press"
+    )
+    parser.add_argument(
+        "--require-press",
+        action="store_true",
+        help="Require all four presses via --press DIR --press-nonce NONCE",
+    )
+    return parser
+
+
+def main():
+    parser = arguments()
     args = parser.parse_args()
     if args.require_refs and not args.game:
         parser.error("--require-refs needs game evidence")

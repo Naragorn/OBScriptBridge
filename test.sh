@@ -33,7 +33,7 @@ fi
 "$work/native"
 "${CXX:-clang++}" "${flags[@]}" tests/test_position.cpp -o "$work/position"
 "$work/position"
-for unit in search_native native_play native_remove key_name model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
+for unit in activation_block search_native native_play native_remove key_name model_native world_plan world_native world_request gate_plan gate_place gate_native gate_state \
             encounter_place encounter_native encounter_trial; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" -o "$work/$unit"
     "$work/$unit"
@@ -253,7 +253,7 @@ with open(sys.argv[1], encoding="ascii") as source:
     summary = json.load(source)["summary"]
 live = {k: v for k, v in summary.items() if k.startswith(("remastered_", "classic_"))}
 nonces = {k: v for k, v in summary.items() if k.endswith("_nonce")}
-if len(live) < 8 or len(nonces) != 5 or any(live.values()) or any(nonces.values()):
+if len(live) < 8 or len(nonces) != 6 or any(live.values()) or any(nonces.values()):
     raise SystemExit("Host audit claims game evidence")
 PYTHON
 echo 'Host checks passed'

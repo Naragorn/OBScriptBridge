@@ -37,20 +37,28 @@ template <class Backend> class Model final : public udf::ObjectSource {
     }
 };
 
+inline bool opened(const udf::Instance &state) {
+    if (state.empty())
+        return false;
+    const auto value = state.number(openSlot);
+    require(value == 0 || value == 1, "unexpected switch latch");
+    return value == 1;
+}
+
 // Run the uncut OnActivate body with the player as the activating reference.
 // The gold key never enters as an argument. It only bounds the effects that
 // the native adapter may perform if the scripts select it.
+// Any inventory and any number of activations are valid. The latch and the key
+// count alone decide which effects this activation may have.
 template <class Backend>
-std::string run(Bytes events, Bytes open, Word quest, Word attempt, Backend &game,
-                udf::Instance &state, GateFinder *finder = nullptr) {
+std::string press(Bytes events, Bytes open, Word quest, Backend &game, udf::Instance &state,
+                  GateFinder *finder = nullptr) {
     auto prefix = quest & 0xff000000;
     require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3), "wrong event quest");
-    require(attempt < 4 && effects::counts(game, prefix) == inventory[attempt],
-            "unexpected activation inventory");
-    const bool repeat = attempt == 3, unlock = attempt == 2;
-    require(state.empty() == (attempt == 0) &&
-                (state.empty() || state.number(openSlot) == Word(repeat)),
-            "unexpected switch latch");
+    const auto before = effects::counts(game, prefix);
+    const bool repeat = opened(state), unlock = !repeat && before[0] > 0;
+    auto left = before;
+    left[0] -= unlock;
     Word button = prefix | 0xf32, gate = prefix | 0xf31, gold = prefix | 0xf40;
     game.check(button);
     game.check(gate);
@@ -63,9 +71,8 @@ std::string run(Bytes events, Bytes open, Word quest, Word attempt, Backend &gam
                                {effects::keys[0], gold},
                                {effects::keys[1], prefix | 0xf41},
                                {effects::keys[2], prefix | 0xf42}};
-    const auto &before = inventory[attempt];
     effects::Trial trial(game, gold, before[0]);
-    play::Scene scene(game, trial, quest, finder, true);
+    play::Scene scene(game, trial, quest, finder, true, left);
     // Publish the switch locals only after every check of this activation.
     auto next = state;
     Model model(game, button);
@@ -79,24 +86,37 @@ std::string run(Bytes events, Bytes open, Word quest, Word attempt, Backend &gam
         });
     });
     require(next.form(keySlot) == gold, "wrong key selected");
-    const auto opened = next.number(openSlot);
-    require(opened == Word(unlock || repeat) && scene.plays == (unlock ? 2u : 0u),
+    const bool unlocked = opened(next);
+    require(unlocked == (unlock || repeat) && scene.plays == (unlock ? 2u : 0u),
             "incomplete activation");
     require(repeat ? trial.idle()
                    : trial.result() ==
                          (unlock ? "remove 1" : "message You need a Gold Key to open this lock."),
             "unexpected activation effect");
     auto after = effects::counts(game, prefix);
-    require(after == inventory[attempt ? 1 : 0], "wrong inventory after activation");
+    require(after == left, "wrong inventory after activation");
     std::ostringstream line;
     line << "activate " << quest << " 20 " << button << ' ' << gate << ' ' << next.form(keySlot)
          << ' ' << model.trace() << ' ' << before[0] << ' ' << before[1] << ' ' << after[0] << ' '
-         << after[1] << ' ' << repeat << ' ' << opened << ' ' << scene.plays << ' '
+         << after[1] << ' ' << repeat << ' ' << unlocked << ' ' << scene.plays << ' '
          << (repeat   ? "idle"
              : unlock ? "remove"
                       : "message");
     state = std::move(next);
     return line.str();
+}
+
+// The requested trial. Each stage needs its exact inventory and latch.
+template <class Backend>
+std::string run(Bytes events, Bytes open, Word quest, Word attempt, Backend &game,
+                udf::Instance &state, GateFinder *finder = nullptr) {
+    auto prefix = quest & 0xff000000;
+    require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3), "wrong event quest");
+    require(attempt < 4 && effects::counts(game, prefix) == inventory[attempt],
+            "unexpected activation inventory");
+    require(state.empty() == (attempt == 0) && opened(state) == (attempt == 3),
+            "unexpected switch latch");
+    return press(events, open, quest, game, state, finder);
 }
 
 #ifndef _WIN32

@@ -30,13 +30,8 @@ inline void preflight(std::uintptr_t base, Word quest) {
     throw Error("missing keyed gate in cell");
 }
 
-// The player stands at the gold switch and no translated script ran yet.
-inline Player approach(Word quest, std::uintptr_t base, void *player) {
-    // Same pinned seed and position fields as the gate plan and position reader.
-    auto x = native::field<float>(player, 0x64), y = native::field<float>(player, 0x68),
-         z = native::field<float>(player, 0x6c);
-    require(std::hypot(x - 512, y - 4184) <= 160 && z >= 2040 && z <= 2100,
-            "player away from keyhole");
+// The private translated scripts of the switch and the gate never ran.
+inline Player untouched(Word quest, std::uintptr_t base) {
     Player game{{native::lookupForBuild(base), quest, gate::Reader::fromGame(base),
                  native::Removal::fromGame(base, quest)},
                 native::PlayGroup::fromGame(base, quest)};
@@ -45,6 +40,16 @@ inline Player approach(Word quest, std::uintptr_t base, void *player) {
         require(!game.inventory.variable(prefix | 0xf32, slot), "switch already activated");
     require(!game.inventory.variable(prefix | 0xf31, 2), "gate already activated");
     return game;
+}
+
+// A request also needs the player at the gold switch.
+inline Player approach(Word quest, std::uintptr_t base, void *player) {
+    // Same pinned seed and position fields as the gate plan and position reader.
+    auto x = native::field<float>(player, 0x64), y = native::field<float>(player, 0x68),
+         z = native::field<float>(player, 0x6c);
+    require(std::hypot(x - 512, y - 4184) <= 160 && z >= 2040 && z <= 2100,
+            "player away from keyhole");
+    return untouched(quest, base);
 }
 
 inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base, void *player,

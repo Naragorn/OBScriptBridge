@@ -169,6 +169,33 @@ void failures(Bytes event, Bytes opener) {
     assert(fresh.empty());
     assert(untouched.events.empty());
 }
+// Presses in ordinary play follow no script. Any key count and order works.
+void presses(Bytes event, Bytes opener) {
+    Game game;
+    udf::Instance state;
+    auto press = [&](int gold, int silver) {
+        game.inventory[0] = gold;
+        game.inventory[1] = silver;
+        game.events.clear();
+        return probe::activate::press(event, opener, quest, game, state);
+    };
+    for (int i = 0; i < 7; ++i)
+        assert(press(0, i % 3) == target + "0 " + std::to_string(i % 3) + " 0 " +
+                                      std::to_string(i % 3) + " 0 0 0 message" &&
+               game.events == "M");
+    // Several gold keys and no silver key. Consume one.
+    assert(press(3, 0) == target + "3 0 2 0 0 1 2 remove" && game.events == "RSG");
+    assert(press(2, 5) == target + "2 5 2 5 1 1 0 idle" && game.events.empty());
+    assert(press(0, 0) == target + "0 0 0 0 1 1 0 idle" && game.events.empty());
+    // Open on the very first press.
+    state = {};
+    assert(press(1, 0) == target + "1 0 0 0 0 1 2 remove" && game.events == "RSG");
+    // A failed command keeps the lock shut and the state of the last press.
+    state = {};
+    game.ignored = true;
+    reject([&] { press(2, 0); });
+    assert(game.events == "R" && state.empty());
+}
 Code file(const char *path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
@@ -181,4 +208,5 @@ int main(int argc, char **argv) {
     selection(event, opener);
     guards(event, opener);
     failures(event, opener);
+    presses(event, opener);
 }

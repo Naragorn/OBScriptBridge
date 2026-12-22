@@ -37,6 +37,7 @@ struct Driver {
     encounter::Roster group{};
     Word quest{};
     Word unlocks{};
+    Word presses{};
     std::string nonce;
     DWORD thread{};
     UINT_PTR timer{};
@@ -206,8 +207,7 @@ void recordSearch(const std::string &evidence) {
     trace.close();
 }
 
-void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &step,
-                const std::string &command) {
+void *trialPlayer(native::Lookup lookup) {
     require(driver.index > 2 && driver.material == 44 && !driver.opener.empty(),
             "missing player key trial");
     auto *player = lookup(0x14);
@@ -217,6 +217,12 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     require(native::pointer(player, 0x80) == cell, "player outside test cell");
     auto iron = (driver.quest & 0xff000000) | 0xf42;
     native::checkForm(lookup(iron), iron, 0x27);
+    return player;
+}
+
+void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &step,
+                const std::string &command) {
+    auto *player = trialPlayer(lookup);
     if (command == "keys") {
         record(step + " keys " +
                probe::player::snapshot(driver.opener, driver.quest, gate::Reader::fromGame(base)));
@@ -228,6 +234,7 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     if (command == "activate") {
         require(!fs::exists(driver.root / "effects16.txt") &&
                     !fs::exists(driver.root / "play17.txt") &&
+                    !fs::exists(driver.root / "activate20.txt") &&
                     line(driver.root / "activate19.txt") == driver.nonce,
                 "missing activation authorization");
         std::string evidence;
@@ -258,6 +265,8 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     record(probe::effects::live(driver.opener, driver.quest, driver.index, command, base));
 }
 
+void listen(std::uintptr_t base);
+
 void process() {
     require(GetCurrentThreadId() == driver.thread, "wrong game thread");
     if (!driver.ready) {
@@ -286,6 +295,8 @@ void process() {
         else
             buildWorld(base, lookup, world::seedFrom(command, driver.index));
         record(step + " " + command + " " + std::to_string(driver.published->size()));
+        if (command == "inspect")
+            listen(base);
         ++driver.index;
         return;
     }
@@ -334,12 +345,12 @@ void process() {
     record(results.str());
     ++driver.index;
 }
-void CALLBACK tick(HWND, UINT, UINT_PTR timer, DWORD) noexcept {
-    if (!driver.timer || driver.timer != timer || driver.busy)
-        return;
+// Any error ends the trial. Nothing may escape into the game.
+template <class Work> void guarded(Work work) noexcept {
+    const bool outer = driver.busy;
     driver.busy = true;
     try {
-        process();
+        work();
     } catch (const std::exception &e) {
         stop();
         try {
@@ -351,7 +362,51 @@ void CALLBACK tick(HWND, UINT, UINT_PTR timer, DWORD) noexcept {
         stop();
         OutputDebugStringA("OBScriptBridge unknown state error");
     }
-    driver.busy = false;
+    driver.busy = outer;
+}
+
+// The game activated the switch. No request file takes part.
+void onPress(void *ref) noexcept {
+    if (!driver.timer)
+        return; // The trial ended. The lock stays inert.
+    const bool nested = driver.busy;
+    guarded([&] {
+        require(!nested && GetCurrentThreadId() == driver.thread, "activation outside game thread");
+        const auto tick = GetTickCount64();
+        const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+        auto lookup = native::lookupForBuild(base);
+        auto *player = trialPlayer(lookup);
+        const Word button = (driver.quest & 0xff000000) | 0xf32;
+        require(lookup(button) == ref, "activated a stale switch");
+        std::string evidence;
+        auto result = probe::activate::engine(driver.events, driver.opener, driver.quest, base,
+                                              player, ref, driver.search, driver.keyhole, evidence);
+        recordSearch(evidence);
+        record("press " + std::to_string(++driver.presses) + " " + std::to_string(tick) + " " +
+               result);
+    });
+}
+
+// Listen for the player's own activations instead of requests.
+void listen(std::uintptr_t base) {
+    const auto token = driver.root / "activate20.txt";
+    if (!fs::exists(token))
+        return;
+    require(!driver.events.empty() && line(token) == driver.nonce &&
+                !fs::exists(driver.root / "effects16.txt") &&
+                !fs::exists(driver.root / "play17.txt") &&
+                !fs::exists(driver.root / "activate19.txt"),
+            "missing listener authorization");
+    const Word button = (driver.quest & 0xff000000) | 0xf32;
+    // A press before this point ran the attached private script.
+    probe::play::untouched(driver.quest, base);
+    native::ActivationBlock::fromGame(base, button, onPress);
+    record("listen " + std::to_string(button));
+}
+
+void CALLBACK tick(HWND, UINT, UINT_PTR timer, DWORD) noexcept {
+    if (driver.timer && driver.timer == timer && !driver.busy)
+        guarded(process);
 }
 } // namespace
 // Only a private test host with a fresh nonce opts into the one-second timer.
