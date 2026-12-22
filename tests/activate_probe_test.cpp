@@ -1,0 +1,184 @@
+#include "activate_probe.hpp"
+#include <cassert>
+#include <fstream>
+#include <iterator>
+
+using namespace bridge;
+namespace {
+using Code = std::vector<std::uint8_t>;
+constexpr Word quest = 0x0d000ed3, button = 0x0d000f32, gateId = 0x0d000f31;
+constexpr std::string_view goldPath = R"(MOO\Architecture\Event\KeyholeGold.nif)";
+struct Game {
+    int inventory[3]{};
+    std::string path{goldPath}, events;
+    bool ignored{}, late{};
+    Word linked = gateId, broken{};
+    mutable Word reads{};
+    Word shift = 0;
+    int count(Word key) const { return inventory[key - 0x0d000f40]; }
+    std::string_view name(Word id) const {
+        assert(id == 0x0d000f40);
+        return "Gold Key";
+    }
+    void message(std::string_view text) {
+        assert(text == "You need a Gold Key to open this lock.");
+        events += 'M';
+        if (late)
+            ++inventory[1];
+    }
+    void remove(Word owner, Word key, Word amount) {
+        assert(owner == 20 && key == 0x0d000f40 && amount == 1);
+        events += 'R';
+        if (!ignored)
+            --inventory[0];
+    }
+    void check(Word ref) const {
+        require((ref == gateId || ref == button) && ref != broken, "invalid target");
+    }
+    Word parent(Word ref) const {
+        assert(ref == button);
+        return linked;
+    }
+    void play(Word owner, Word group, Word flags) {
+        assert(group == 3 && flags == 1);
+        events += owner == button ? 'S' : 'G';
+        if (late && owner == gateId)
+            --inventory[1];
+    }
+    udf::Model model(Word ref) const {
+        assert(ref == button);
+        return {0x228b7 + (++reads > 1 ? shift : 0), path};
+    }
+};
+template <class F> void reject(F attempt, std::string_view reason = {}) {
+    try {
+        attempt();
+    } catch (const Error &error) {
+        if (!reason.empty() && reason != error.what())
+            throw Error(std::string("rejected for another reason: ") + error.what());
+        return;
+    }
+    throw Error("unsafe activation accepted");
+}
+// Two refusals first, then both keys. The next activation may open.
+void prepare(Bytes event, Bytes opener, Game &game, udf::Instance &state) {
+    probe::activate::run(event, opener, quest, 0, game, state);
+    game.inventory[1] = 1;
+    probe::activate::run(event, opener, quest, 1, game, state);
+    game.inventory[0] = 1;
+    game.events.clear();
+}
+const std::string target =
+    "activate 218107603 20 218107698 218107697 218107712 141495 1 "
+    "4d4f4f5c4172636869746563747572655c4576656e745c4b6579686f6c65476f6c642e6e6966 ";
+void trials(Bytes event, Bytes opener) {
+    Game game;
+    udf::Instance state;
+    auto run = [&](Word i) { return probe::activate::run(event, opener, quest, i, game, state); };
+    reject([&] { run(1); });
+    reject([&] { run(4); });
+    assert(run(0) == target + "0 0 0 0 0 0 0 message");
+    // A repeated request may not skip or replay a stage of the trial.
+    reject([&] { run(3); });
+    game.inventory[1] = 1;
+    reject([&] { run(3); }); // Inventory matches, latch does not.
+    assert(run(1) == target + "0 1 0 1 0 0 0 message");
+    game.inventory[0] = 1;
+    assert(run(2) == target + "1 1 0 1 0 1 2 remove");
+    assert(game.events == "MMRSG");
+    assert(run(3) == target + "0 1 0 1 1 1 0 idle");
+    assert(run(3) == target + "0 1 0 1 1 1 0 idle");
+    assert(game.events == "MMRSG");
+    game.inventory[0] = 1;
+    reject([&] { run(2); }); // Already open.
+    assert(game.events == "MMRSG" && game.inventory[0] == 1);
+}
+// The model alone decides. Never accept a key chosen from the inventory.
+void selection(Bytes event, Bytes opener) {
+    constexpr std::string_view wrong = "unexpected key query", bronze = "unmapped form";
+    const std::pair<std::string, std::string_view> cases[]{
+        {R"(MOO\Architecture\Event\KeyholeSilver.nif)", wrong},
+        {R"(MOO\Architecture\Event\KeyholeIron.nif)", wrong},
+        {R"(MOO\Architecture\Event\KeyholeBronze.nif)", bronze},
+        {R"(Architecture\Ayleid\Interior\ARSwitch01.NIF)", bronze},
+        {"", bronze}};
+    for (const auto &[path, reason] : cases) {
+        Game game;
+        udf::Instance state;
+        prepare(event, opener, game, state);
+        game.path = path;
+        reject([&] { probe::activate::run(event, opener, quest, 2, game, state); }, reason);
+        assert(state.number(5) == 0);
+        assert(game.events.empty() && game.inventory[0] == 1 && game.inventory[1] == 1);
+    }
+}
+void guards(Bytes event, Bytes opener) {
+    auto attempt = [&](Word stage, auto mutate, std::string_view reason, std::string_view effects) {
+        Game game;
+        udf::Instance state;
+        prepare(event, opener, game, state);
+        if (stage == 3) {
+            probe::activate::run(event, opener, quest, 2, game, state);
+            game.events.clear();
+        }
+        const auto before = state.number(5);
+        mutate(game);
+        reject([&] { probe::activate::run(event, opener, quest, stage, game, state); }, reason);
+        assert(game.events == effects && state.number(5) == before);
+        assert(state.form(2) == 0x0d000f40);
+    };
+    attempt(2, [](Game &g) { g.broken = button; }, "invalid target", "");
+    attempt(2, [](Game &g) { g.broken = gateId; }, "invalid target", "");
+    attempt(2, [](Game &g) { g.linked = gateId + 3; }, "missing gate link", "");
+    // Inventory changes behind the script's back. The latch must not move.
+    attempt(2, [](Game &g) { g.late = true; }, "wrong inventory after activation", "RSG");
+    // Repeating with another model selects another key even without effects.
+    attempt(3, [](Game &g) { g.path = R"(X\KeyholeSilver.nif)"; }, "wrong key selected", "");
+    // The base changes between two comparisons of the same event.
+    attempt(
+        2,
+        [](Game &g) {
+            g.path = R"(X\KeyholeIron.nif)";
+            g.reads = 0;
+            g.shift = 1;
+        },
+        "changed switch model", "");
+    Game refused;
+    refused.late = true;
+    udf::Instance state;
+    reject([&] { probe::activate::run(event, opener, quest, 0, refused, state); },
+           "wrong inventory after activation");
+    assert(state.empty());
+}
+void failures(Bytes event, Bytes opener) {
+    Game game;
+    udf::Instance state;
+    prepare(event, opener, game, state);
+    game.ignored = true;
+    reject([&] { probe::activate::run(event, opener, quest, 2, game, state); });
+    assert(game.events == "R");
+    assert(state.number(5) == 0);
+    Code wrong(event.begin(), event.end());
+    wrong.at(wrong.size() - 126 + 35) = 3; // Swap the two functions.
+    wrong.at(wrong.size() - 126 + 85) = 2;
+    Game untouched;
+    udf::Instance fresh;
+    reject([&] { probe::activate::run(wrong, opener, quest, 0, untouched, fresh); }, "arity");
+    reject([&] { probe::activate::run(event, opener, 0x0d000ed4, 0, untouched, fresh); },
+           "wrong event quest");
+    assert(fresh.empty());
+    assert(untouched.events.empty());
+}
+Code file(const char *path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+} // namespace
+int main(int argc, char **argv) {
+    assert(argc == 3);
+    auto event = file(argv[1]), opener = file(argv[2]);
+    trials(event, opener);
+    selection(event, opener);
+    guards(event, opener);
+    failures(event, opener);
+}

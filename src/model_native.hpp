@@ -26,10 +26,8 @@ inline Placement placement(Lookup lookup, Word owner, Word placed, Word expected
             "wrong placed object binding");
     return {ref, base};
 }
-// Read-only, synchronous DataLoaded probe on the verified Steam build.
-// The returned view borrows the ACTI path for the current comparison only.
-inline udf::Model readModel(Lookup lookup, Word owner, Word placed, Word expectedBase) {
-    auto *base = placement(lookup, owner, placed, expectedBase, 0x12).base;
+// The returned view borrows a verified ACTI's path for one comparison only.
+inline udf::Model activatorModel(const void *base) {
     // ACTI ctor 0x14693C116/148 + its RTTI TESModel subobject at +0x60.
     // 0x1467D5DCC/E4 and OBSE64 GameForms.h / GameTypes.h agree on
     // TESModel::nifPath (+8) and the BSStringT length at +8.
@@ -39,6 +37,10 @@ inline udf::Model readModel(Lookup lookup, Word owner, Word placed, Word expecte
     require(data && length && length <= 255 && length <= capacity, "invalid model string bounds");
     require(data[length] == 0 && !std::memchr(data, 0, length), "invalid model termination");
     return {field<Word>(base, 0x10), {data, length}};
+}
+// Read-only, synchronous DataLoaded probe on the verified Steam build.
+inline udf::Model readModel(Lookup lookup, Word owner, Word placed, Word expectedBase) {
+    return activatorModel(placement(lookup, owner, placed, expectedBase, 0x12).base);
 }
 inline void checkKey(Lookup lookup, Word key) {
     require(lookup && key, "missing key binding");

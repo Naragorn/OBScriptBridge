@@ -1,0 +1,119 @@
+#pragma once
+#include "play_probe.hpp"
+
+namespace bridge::probe::activate {
+constexpr Word selector = 0x01517a98, opener = 0x01521173, script = 0x0151aa8c, onActivate = 2;
+constexpr Word keySlot = 2, openSlot = 5;
+// The fourth activation repeats the event on the opened switch.
+constexpr effects::Counts inventory[]{{0, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 1, 0}};
+
+// One live model string per event. The script alone maps it to a key.
+template <class Backend> class Model final : public udf::ObjectSource {
+    const Backend &game;
+    Word target;
+    mutable std::string path;
+
+  public:
+    mutable Word base{}, queries{};
+    Model(const Backend &backend, Word ref) : game(backend), target(ref) {}
+    udf::Model model(Word loaded) const override {
+        require(loaded == target, "unexpected model receiver");
+        auto result = game.model(loaded);
+        if (!queries++) {
+            base = result.base;
+            path = result.path;
+        }
+        require(result.base == base && result.path == path, "changed switch model");
+        return {base, path};
+    }
+    std::string trace() const {
+        require(queries && !path.empty(), "missing model comparison");
+        std::ostringstream out;
+        out << base << ' ' << queries << ' ';
+        constexpr char hex[] = "0123456789abcdef";
+        for (unsigned char c : path)
+            out << hex[c >> 4] << hex[c & 15];
+        return out.str();
+    }
+};
+
+// Run the uncut OnActivate body with the player as the activating reference.
+// The gold key never enters as an argument. It only bounds the effects that
+// the native adapter may perform if the scripts select it.
+template <class Backend>
+std::string run(Bytes events, Bytes open, Word quest, Word attempt, Backend &game,
+                udf::Instance &state, GateFinder *finder = nullptr) {
+    auto prefix = quest & 0xff000000;
+    require(prefix && prefix != 0xff000000 && quest == (prefix | 0xed3), "wrong event quest");
+    require(attempt < 4 && effects::counts(game, prefix) == inventory[attempt],
+            "unexpected activation inventory");
+    const bool repeat = attempt == 3, unlock = attempt == 2;
+    require(state.empty() == (attempt == 0) &&
+                (state.empty() || state.number(openSlot) == Word(repeat)),
+            "unexpected switch latch");
+    Word button = prefix | 0xf32, gate = prefix | 0xf31, gold = prefix | 0xf40;
+    game.check(button);
+    game.check(gate);
+    require(game.parent(button) == gate, "missing gate link");
+    // No bronze key exists in this overlay. A stock model stops right there.
+    const udf::Mapping links[]{{0x14, 0x14},
+                               {1, button},
+                               {2, gate},
+                               {0x01000ed3, quest},
+                               {effects::keys[0], gold},
+                               {effects::keys[1], prefix | 0xf41},
+                               {effects::keys[2], prefix | 0xf42}};
+    const auto &before = inventory[attempt];
+    effects::Trial trial(game, gold, before[0]);
+    play::Scene scene(game, trial, quest, finder, true);
+    // Publish the switch locals only after every check of this activation.
+    auto next = state;
+    Model model(game, button);
+    withScript(events, 2, selector, [&](const udf::Script &select) {
+        withScript(open, 1, opener, [&](const udf::Script &unlocking) {
+            withScript(events, 2, script, [&](const udf::Script &activation) {
+                const udf::Script functions[]{select, unlocking};
+                udf::Environment env(links, functions, &model, &trial, &trial, &scene);
+                udf::event(env, activation, next, onActivate);
+            });
+        });
+    });
+    require(next.form(keySlot) == gold, "wrong key selected");
+    const auto opened = next.number(openSlot);
+    require(opened == Word(unlock || repeat) && scene.plays == (unlock ? 2u : 0u),
+            "incomplete activation");
+    require(repeat ? trial.idle()
+                   : trial.result() ==
+                         (unlock ? "remove 1" : "message You need a Gold Key to open this lock."),
+            "unexpected activation effect");
+    auto after = effects::counts(game, prefix);
+    require(after == inventory[attempt ? 1 : 0], "wrong inventory after activation");
+    std::ostringstream line;
+    line << "activate " << quest << " 20 " << button << ' ' << gate << ' ' << next.form(keySlot)
+         << ' ' << model.trace() << ' ' << before[0] << ' ' << before[1] << ' ' << after[0] << ' '
+         << after[1] << ' ' << repeat << ' ' << opened << ' ' << scene.plays << ' '
+         << (repeat   ? "idle"
+             : unlock ? "remove"
+                      : "message");
+    state = std::move(next);
+    return line.str();
+}
+
+#ifndef _WIN32
+inline void host(Bytes events, Bytes open, Word quest, std::ostream &out, Bytes searchCode) {
+    struct Game : play::HostGame {
+        udf::Model model(Word) const {
+            return {0x228b7, R"(MOO\Architecture\Event\KeyholeGold.nif)"};
+        }
+    } game;
+    game.button = (quest & 0xff000000) | 0xf32;
+    SearchTrial finder(searchCode, game);
+    udf::Instance state;
+    for (Word i = 0; i < 4; ++i) {
+        game.items = inventory[i];
+        out << run(events, open, quest, i, game, state, &finder) << '\n';
+    }
+    out << "search " << finder.trace() << "\nPASS 4 2 1 1\n";
+}
+#endif
+} // namespace bridge::probe::activate

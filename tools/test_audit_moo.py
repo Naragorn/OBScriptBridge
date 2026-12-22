@@ -11,6 +11,8 @@ from compatibility import Script, Visits, chain, pilot
 
 OPEN = 0x01521173
 GET_GATE = 0x0151A3B5
+ACTIVATE = 0x0151AA8C
+EVENT_HITS = {16: 4, 49: 4, 66: 3, 118: 4, 122: 4}
 SEARCH_HITS = Counter(
     [
         20,
@@ -33,6 +35,7 @@ SEARCH_HITS = Counter(
         375,
         388,
     ]
+    * 2
 )
 INVENTORY_HITS = {26: 40, 53: 32, 188: 32, 192: 40, 341: 32, 345: 32, 358: 32}
 OPEN_HITS = {
@@ -74,6 +77,9 @@ PLAY_HITS = {
     345: 39,
     358: 39,
 }
+# Three more calls from the activation event, with one more opening.
+CALL_HITS = Counter(PLAY_HITS) - Counter(OPEN_HITS)
+ALL_HITS = dict(Counter(PLAY_HITS) + CALL_HITS)
 
 
 class ReportTest(unittest.TestCase):
@@ -135,11 +141,12 @@ class ReportTest(unittest.TestCase):
                 entries, Counter({20: entries, 55: sets, 68: entries})
             )
         key = audit.GET_KEY
-        expected = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), 48)
-        expected.update({57: 12, 109: 13, 159: 11, 178: 12})
-        visits[key] = Visits(48, Counter(expected))
-        visits[OPEN] = Visits(49, Counter(PLAY_HITS))
-        visits[GET_GATE] = Visits(1, SEARCH_HITS.copy())
+        expected = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), 52)
+        expected.update({57: 16, 109: 13, 159: 11, 178: 12})
+        visits[key] = Visits(52, Counter(expected))
+        visits[OPEN] = Visits(52, Counter(ALL_HITS))
+        visits[GET_GATE] = Visits(2, SEARCH_HITS.copy())
+        visits[ACTIVATE] = Visits(4, Counter(EVENT_HITS))
         ids = b"".join(form.to_bytes(4, "little") for form in scripts)
         with (
             patch.object(audit, "TOTAL", len(scripts)),
@@ -149,10 +156,10 @@ class ReportTest(unittest.TestCase):
         ):
             audit_moo.check_coverage(scripts, visits)
             for entries, hits in [
-                (47, expected),
-                (48, {**expected, 57: 13, 109: 12}),
-                (48, {**expected, 70: 46}),
-                (48, {**expected, 209: 1}),
+                (48, expected),
+                (52, {**expected, 57: 12, 109: 17}),
+                (52, {**expected, 70: 46}),
+                (52, {**expected, 209: 1}),
             ]:
                 visits[key] = Visits(entries, Counter(hits))
                 with (
@@ -160,21 +167,28 @@ class ReportTest(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     audit_moo.check_coverage(scripts, visits)
-            visits[key] = Visits(48, Counter(expected))
+            visits[key] = Visits(52, Counter(expected))
+            for form in (ACTIVATE, GET_GATE):
+                good = visits[form]
+                visits[form] = Visits(good.entries + 1, good.counts)
+                with self.subTest(form=form), self.assertRaises(ValueError):
+                    audit_moo.check_coverage(scripts, visits)
+                visits[form] = good
             for entries, hits in [
                 (40, INVENTORY_HITS),
                 (46, OPEN_HITS),
-                (48, PLAY_HITS),
-                (49, {**PLAY_HITS, 345: 49, 358: 49}),
-                (49, {**PLAY_HITS, 198: 10}),
-                (49, {**PLAY_HITS, 202: 3}),
-                (49, {**PLAY_HITS, 227: 2}),
-                (49, {**PLAY_HITS, 91: 3, 141: 3}),
-                (49, {**PLAY_HITS, 216: 1}),
-                (49, {**PLAY_HITS, 240: 0}),
-                (49, {**PLAY_HITS, 282: 0}),
-                (49, {**PLAY_HITS, 286: 1}),
-                (49, {**PLAY_HITS, 318: 1}),
+                (49, PLAY_HITS),
+                (51, ALL_HITS),
+                (52, {**ALL_HITS, 345: 49, 358: 49}),
+                (52, {**ALL_HITS, 198: 10}),
+                (52, {**ALL_HITS, 202: 3}),
+                (52, {**ALL_HITS, 227: 1}),
+                (52, {**ALL_HITS, 91: 3, 141: 5}),
+                (52, {**ALL_HITS, 216: 3}),
+                (52, {**ALL_HITS, 240: 0}),
+                (52, {**ALL_HITS, 282: 0}),
+                (52, {**ALL_HITS, 286: 1}),
+                (52, {**ALL_HITS, 318: 1}),
             ]:
                 visits[OPEN] = Visits(entries, Counter(hits))
                 with (
@@ -182,7 +196,7 @@ class ReportTest(unittest.TestCase):
                     self.assertRaises(ValueError),
                 ):
                     audit_moo.check_coverage(scripts, visits)
-            visits[OPEN] = Visits(49, Counter(PLAY_HITS))
+            visits[OPEN] = Visits(52, Counter(ALL_HITS))
             for counts in [
                 {20: 16, 55: 16, 68: 16},
                 {20: 16, 55: 1, 68: 17},
@@ -381,9 +395,9 @@ class ReportTest(unittest.TestCase):
 
     def test_gate_lookup_requires_a_complete_iteration_and_both_breaks(self):
         check = audit_moo.check_search
-        check(Visits(1, SEARCH_HITS.copy()))
+        check(Visits(2, SEARCH_HITS.copy()))
         with self.assertRaises(ValueError):
-            check(Visits(2, SEARCH_HITS.copy()))
+            check(Visits(1, SEARCH_HITS.copy()))
         for offset in [*SEARCH_HITS, 264, 268, 286, 370]:
             for delta in (-1, 1):
                 counts = SEARCH_HITS.copy()
@@ -392,7 +406,105 @@ class ReportTest(unittest.TestCase):
                     self.subTest(offset=offset, delta=delta),
                     self.assertRaises(ValueError),
                 ):
-                    check(Visits(1, counts))
+                    check(Visits(2, counts))
+
+    def test_event_requires_every_activation_and_the_latch(self):
+        check = audit_moo.check_event
+        check(Visits(4, Counter(EVENT_HITS)))
+        for entries, hits in [
+            (3, EVENT_HITS),
+            (4, {**EVENT_HITS, 66: 4}),
+            (4, {**EVENT_HITS, 66: 2}),
+            (4, {**EVENT_HITS, 118: 3}),
+            (4, {**EVENT_HITS, 70: 1}),
+        ]:
+            with self.subTest(hits=hits), self.assertRaises(ValueError):
+                check(Visits(entries, Counter(hits)))
+
+    def test_activation_requires_an_independent_capture(self):
+        from argparse import Namespace
+
+        names = ("effects", "play", "search")
+        args = Namespace(
+            activate=None,
+            activate_nonce=None,
+            require_activate=False,
+            game=Path("game"),
+            nonce="game",
+            **{name: Path(name) for name in names},
+            **{f"{name}_nonce": name for name in names},
+        )
+        test = audit_moo.game_activate
+        self.assertFalse(test(args))
+        args.require_activate = True
+        with self.assertRaises(ValueError):
+            test(args)
+        with patch.object(audit_moo.verify_activate, "verify", return_value=4) as proof:
+            for other in ("game", *names):
+                for path, nonce in ((other, "own"), ("own", other), ("own", "")):
+                    args.activate, args.activate_nonce = Path(path), nonce
+                    with (
+                        self.subTest(path=path, nonce=nonce),
+                        self.assertRaises(ValueError),
+                    ):
+                        test(args)
+            proof.assert_not_called()
+            args.activate, args.activate_nonce = Path("own"), "own"
+            self.assertTrue(test(args))
+            proof.return_value = 3
+            with self.assertRaises(ValueError):
+                test(args)
+
+    def test_each_capture_only_supports_its_own_column(self):
+        from argparse import Namespace
+
+        names = ("effects", "play", "search", "activate")
+        args = Namespace(game=None, nonce=None)
+        for name in names:
+            for suffix in ("", "_nonce"):
+                setattr(args, name + suffix, None)
+            setattr(args, "require_" + name, False)
+        self.assertEqual(audit_moo.player_evidence(args), (False,) * 4)
+        for i, name in enumerate(names):
+            module = getattr(audit_moo, "verify_" + name)
+            setattr(args, name, Path(name))
+            setattr(args, name + "_nonce", name)
+            with patch.object(module, "verify", return_value=module.CASES) as proof:
+                found = audit_moo.player_evidence(args)
+            proof.assert_called_once_with(Path(name), name)
+            self.assertEqual(found, tuple(j == i for j in range(4)))
+            setattr(args, name, None)
+            setattr(args, name + "_nonce", None)
+
+    def test_event_credit_is_separate_from_the_direct_opening(self):
+        items = {
+            ACTIVATE: Script(blocker="missing-invocation-context"),
+            OPEN: Script(),
+        }
+        visits = {
+            ACTIVATE: Visits(4, Counter(EVENT_HITS)),
+            OPEN: Visits(52, Counter(ALL_HITS)),
+        }
+        for live in (False, True):
+            event, opener = audit_moo.rows(
+                items, visits, {}, False, dict.fromkeys(items, False), activate=live
+            )
+            self.assertEqual(event["vm"], "full-body")
+            self.assertEqual(event["first_static_gap"], "")
+            self.assertFalse(event["host_bound"])
+            self.assertEqual(event["host_activate_cases"], 4)
+            self.assertEqual(event["remastered_activate_cases"], 4 if live else 0)
+            self.assertNotIn("remastered_activate_cases", opener)
+            self.assertEqual(opener["remastered_play_cases"], 0)
+            self.assertEqual(opener["host_play_cases"], 3)
+            self.assertEqual(opener["host_event_cases"], 3)
+            self.assertEqual(opener["host_play_opened"], 2)
+            self.assertEqual(opener["host_play_dispatches"], 4)
+            self.assertEqual(opener["host_effect_cases"], 6)
+            self.assertEqual(opener["host_effect_messages"], 4)
+            self.assertEqual(opener["host_inventory_completed"], 32)
+            self.assertEqual(opener["host_inventory_stopped_before_remove"], 8)
+            self.assertEqual(opener["host_effect_stopped_before_play_group"], 2)
 
     def test_search_requires_an_independent_capture(self):
         from argparse import Namespace
@@ -437,7 +549,7 @@ class ReportTest(unittest.TestCase):
         scripts = {GET_GATE: Script(), OPEN: Script()}
         for host in (False, True):
             for live in (False, True):
-                visits = {GET_GATE: Visits(1, SEARCH_HITS.copy())} if host else {}
+                visits = {GET_GATE: Visits(2, SEARCH_HITS.copy())} if host else {}
                 lookup, opener = audit_moo.rows(
                     scripts,
                     visits,
@@ -446,7 +558,7 @@ class ReportTest(unittest.TestCase):
                     dict.fromkeys(scripts, True),
                     search=live,
                 )
-                self.assertEqual(lookup["host_search_cases"], int(host))
+                self.assertEqual(lookup["host_search_cases"], 2 * int(host))
                 self.assertEqual(lookup["remastered_search_cases"], int(live))
                 self.assertNotIn("host_search_cases", opener)
                 self.assertNotIn("remastered_search_cases", opener)

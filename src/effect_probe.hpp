@@ -58,6 +58,7 @@ template <class Backend> class Trial final : public udf::InventorySource, public
         game.remove(container, item, quantity);
         evidence = "remove 1";
     }
+    bool idle() const { return !read && !acted; }
     const std::string &result() const {
         require(acted && !evidence.empty(), "missing key effect");
         return evidence;

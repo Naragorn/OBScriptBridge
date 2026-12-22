@@ -218,6 +218,26 @@ class CompatibilityTest(unittest.TestCase):
         self.assertEqual(gap(second=351), "opcode-176E@351")
         self.assertEqual(gap(data=b"x"), "opcode-176E@348")
 
+    def test_activation_event_is_specific_to_the_bound_keyhole(self):
+        def event(kind=2, extra=b"\0\0", tail=b""):
+            body = line(0x1E) + line(0x11)
+            block = struct.pack("<HI", kind, len(body)) + extra
+            return line(0x1D) + line(0x10, block) + body + tail
+
+        def scan(code, form=0x0151AA8C):
+            return audit.collect([("SCPT", form, record(code))], expected=1)[form]
+
+        found = scan(event())
+        self.assertEqual(found.blocker, "missing-invocation-context")
+        self.assertFalse(found.bindable or found.error)
+        self.assertEqual(scan(event(), form=10).blocker, "event-2@4")
+        self.assertEqual(scan(event(kind=3)).blocker, "event-3@4")
+        # A filter or a second block would need its own dispatch rules.
+        self.assertTrue(scan(event(extra=b"\1\0")).error)
+        self.assertTrue(scan(event(extra=b"")).error)
+        for kind in (0, 2):
+            self.assertTrue(scan(event(tail=event(kind=kind)[4:])).error)
+
     def test_bad_envelope(self):
         good = function(line(0x1E))
         for raw in [

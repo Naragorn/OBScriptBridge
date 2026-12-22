@@ -15,6 +15,15 @@ template <class Visitor> void parameters(Reader &body, std::size_t count, Visito
     block.end();
 }
 
+// An object event without a filter. The block carries no arguments and must
+// span the rest of the script, so other blocks cannot be skipped unnoticed.
+inline void eventBlock(Reader &body, Word type) {
+    require(body.u16() == 0x1d && body.u16() == 0 && body.u16() == 0x10, "script header");
+    Reader block{body.take(body.u16())};
+    require(block.u16() == type && block.u32() == body.tail.size() && !block.u16(), "event block");
+    block.end();
+}
+
 template <class T, std::size_t Capacity> struct LocalFrame {
     const Function &script;
     std::array<T, Capacity> vars{};

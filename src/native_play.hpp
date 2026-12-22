@@ -1,5 +1,6 @@
 #pragma once
 #include "gate_place.hpp"
+#include "model_native.hpp"
 #include "native_remove.hpp"
 
 namespace bridge::native {
@@ -116,6 +117,12 @@ class PlayGroup {
         require(receiver == buttonId, "expected private key switch");
         check(receiver);
         return prefix | 0xf31;
+    }
+    // Validate the live switch and its link before reading the base's string.
+    udf::Model model(Word receiver) const {
+        require(receiver == buttonId, "expected private key switch");
+        check(receiver);
+        return activatorModel(form(0x228b7, 0x12));
     }
     void play(Word receiver, Word group, Word flags) const {
         require(group == 3 && flags == 1, "expected PlayGroup Forward 1");

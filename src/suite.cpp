@@ -1,11 +1,11 @@
 #include "suite.hpp"
+#include "activate_probe.hpp"
 #include "chain.hpp"
 #include "effect_probe.hpp"
 #include "fixture.hpp"
 #include "generator.hpp"
 #include "inventory_probe.hpp"
 #include "live.hpp"
-#include "play_probe.hpp"
 #include "ref_fixture.hpp"
 #include "rooms.hpp"
 #include "world_generation.hpp"
@@ -109,6 +109,7 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     require(!fs::exists(root / "effects.txt"), "previous effect trace");
     require(!fs::exists(root / "play.txt"), "previous opening trace");
     require(!fs::exists(root / "search.txt"), "previous search trace");
+    require(!fs::exists(root / "activate.txt"), "previous activation trace");
     require(!fs::exists(results), "previous inventory trace");
     require(!inventory || fs::exists(input), "missing model probe");
     require(!fs::exists(proof), "previous model trace");
@@ -121,6 +122,12 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
     std::vector<std::uint8_t> opener;
     if (inventory)
         opener = readOpener(items);
+#ifndef _WIN32
+    // Validate before the first host trace is written.
+    std::vector<std::uint8_t> events;
+    if (inventory)
+        events = readActivate(root / "activate.bin");
+#endif
     native::Lookup lookup = nullptr;
     native::Condition count = nullptr;
 #ifdef _WIN32
@@ -171,6 +178,10 @@ void checkModel(const fs::path &root, const std::string &id, Word pid, QuestSlot
         trace << "SEARCH18 " << id << " 0 0 " << slots.id() << '\n';
         probe::play::host(opener, slots.id(), out, searchCode, trace);
         trace.close();
+        out.close();
+        out.open(root / "activate.txt", std::ios::binary);
+        out << "ACTIVATE19 " << id << " 0 " << slots.id() << " host\n";
+        probe::activate::host(events, opener, slots.id(), out, searchCode);
         out.close();
 #endif
     }
@@ -227,6 +238,12 @@ void checkChain(const fs::path &root, const std::string &id, Word pid, const Pai
 } // namespace
 std::string hashFile(const fs::path &path, std::size_t limit) {
     return digest(read(path, limit));
+}
+std::vector<std::uint8_t> readActivate(const fs::path &path) {
+    auto code = read(path, 486);
+    require(digest(code) == "f60dd94113f52cd46a60717383afc4d1fc7d0727de4810ce9e662155bbf0716b",
+            "unexpected activation bytecode");
+    return code;
 }
 std::vector<std::uint8_t> readSearch(const fs::path &path) {
     auto code = read(path, 488);

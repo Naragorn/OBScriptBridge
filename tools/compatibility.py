@@ -13,7 +13,7 @@ import chain_fixture as chain
 import generator_fixture as generator
 import pilot_fixture as pilot
 import rooms_fixture as rooms
-from keyhole_script import GET_KEY, OPEN
+from keyhole_script import ACTIVATE, GET_KEY, OPEN
 
 TOTAL = 1899
 GET_GATE = 0x0151A3B5
@@ -64,7 +64,7 @@ REF_PROBES = {
     0x015FBB93: 3,
 }
 # Whole bodies entered, including Open's deliberate stops before effects.
-FULL = BOUND_TARGETS | REF_PROBES.keys() | {GET_KEY, OPEN, GET_GATE}
+FULL = BOUND_TARGETS | REF_PROBES.keys() | {ACTIVATE, GET_KEY, OPEN, GET_GATE}
 
 
 @dataclass
@@ -111,11 +111,18 @@ def check_parameters(script, parameters):
             raise ValueError("inconsistent numeric parameter type")
 
 
-def begin(script, offset, line):
+def begin(script, offset, line, *, event=False):
     if len(line) < 6:
         raise ValueError("short block")
     kind, length = struct.unpack_from("<HI", line)
-    if kind != 7:
+    if kind == 2 and event:
+        # OnActivate without an object filter. It is never a bindable function.
+        # The runtime accepts one block that spans the rest of the script.
+        if len(line) != 8 or line[6:] != b"\0\0":
+            raise ValueError("unexpected activation filter")
+        if offset != 4 or 8 + len(line) + length != len(script.code):
+            raise ValueError("activation block does not span the script")
+    elif kind != 7:
         reason(script, offset, f"event-{kind}")
     else:
         if len(line) < 9 or line[6] != 1:
@@ -226,7 +233,7 @@ def prefixed_effect(opcode, command, receiver, refs):
     )
 
 
-def scan(script, refs, *, effects=False, search=False):
+def scan(script, refs, *, effects=False, search=False, event=False):
     code = script.code
     if not code.startswith(line_header := b"\x1d\0\0\0"):
         raise ValueError("missing script header")
@@ -267,7 +274,7 @@ def scan(script, refs, *, effects=False, search=False):
         if op == 0x10:
             if end is not None:
                 raise ValueError("nested block")
-            end = begin(script, offset, line)
+            end = begin(script, offset, line, event=event)
         elif op == 0x11:
             if size or cursor != end:
                 raise ValueError("wrong block boundary")
@@ -328,6 +335,9 @@ def collect(records, expected=TOTAL):
             elif form == GET_GATE and script.blocker.startswith("opcode-176E@"):
                 script.blocker = ""
                 scan(script, script.references, search=True)
+            elif form == ACTIVATE and script.blocker == "event-2@4":
+                script.blocker = ""
+                scan(script, script.references, event=True)
             items[form] = script
         except (ValueError, struct.error) as error:
             items[form] = Script(error=str(error))

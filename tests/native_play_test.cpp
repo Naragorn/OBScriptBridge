@@ -1,6 +1,7 @@
 #include "native_play.hpp"
 #include <cassert>
 #include <cstring>
+#include <string>
 
 namespace {
 using namespace bridge;
@@ -31,7 +32,8 @@ template <class F> void reject(F attempt) {
 }
 
 struct State {
-    Block<0x18> room, switchBase, doorBase;
+    Block<0x18> room, doorBase;
+    Block<0x78> switchBase;
     Block<0x138> button, door;
     Block<0x28> extra, link, locals;
     Block<0x88> script;
@@ -139,6 +141,33 @@ void dispatch() {
     }
 }
 
+void model() {
+    State s;
+    auto action = bind(s);
+    std::string path = "Test\\KeyholeGold.nif";
+    auto set = [&](const char *data, std::uint16_t length, std::uint16_t capacity) {
+        s.switchBase.put(0x68, data);
+        s.switchBase.put(0x70, length);
+        s.switchBase.put(0x72, capacity);
+    };
+    const auto n = static_cast<std::uint16_t>(path.size());
+    set(path.c_str(), n, n);
+    auto result = action.model(gold);
+    assert(result.base == 0x228b7 && result.path == path);
+    for (auto bad : {doorId, silver, 0u, 0x14u})
+        reject([&] { action.model(bad); });
+    set(path.c_str(), n - 1, n);
+    reject([&] { action.model(gold); });
+    set(path.c_str(), n, n - 1);
+    reject([&] { action.model(gold); });
+    set(nullptr, n, n);
+    reject([&] { action.model(gold); });
+    set(path.c_str(), n, n);
+    s.link.put(0x18, s.button.ptr());
+    reject([&] { action.model(gold); });
+    assert(!s.calls);
+}
+
 void input() {
     State s;
     auto action = bind(s);
@@ -229,6 +258,7 @@ void table() {
 
 int main() {
     dispatch();
+    model();
     input();
     bindings();
     table();

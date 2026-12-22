@@ -21,6 +21,7 @@ import pilot_fixture as pilot
 import ref_fixture
 import refute
 import rooms_fixture as rooms
+import verify_activate
 import verify_effects
 import verify_play
 import verify_rooms
@@ -47,14 +48,23 @@ ADAPTERS = {
 
 
 def check_search(stats):
+    # Once from the direct opening trial and once from the activation event.
     # First array index matches the switch. Visit a nonmatching activator,
     # advance exactly once, then break on the gate. Break skips EndIf and Loop.
     hits = dict.fromkeys(
-        (20, 53, 77, 94, 112, 233, 260, 272, 335, 348, 352, 356, 371, 375, 388), 1
+        (20, 53, 77, 94, 112, 233, 260, 272, 335, 348, 352, 356, 371, 375, 388), 2
     )
-    hits.update({294: 2, 311: 2})
-    if stats.entries != 1 or dict(stats.counts) != hits:
+    hits.update({294: 4, 311: 4})
+    if stats.entries != 2 or dict(stats.counts) != hits:
         raise ValueError("Unexpected gate search dispatch counts")
+
+
+def check_event(stats):
+    # The key is selected on all four activations. The latch skips the
+    # opener on the last, but the branch still reaches its EndIf.
+    hits = {16: 4, 49: 4, 66: 3, 118: 4, 122: 4}
+    if stats.entries != verify_activate.CASES or dict(stats.counts) != hits:
+        raise ValueError("Unexpected activation event dispatch counts")
 
 
 def check_coverage(scripts, visits):
@@ -74,13 +84,18 @@ def check_coverage(scripts, visits):
         if dict(visits[form].counts) != expected:
             raise ValueError(f"Unexpected Ref statement counts for {form:08X}")
     check_search(visits[audit.GET_GATE])
+    check_event(visits[audit.ACTIVATE])
     selector = visits[audit.GET_KEY]
     # All branch headers dispatch, even if a prior match skipped the expression.
     # Each key is selected ten more times across the two inventory sweeps.
-    cases = len(model_fixture.SELECTION) + inventory_fixture.CASES
+    # The four activations of the gold switch all take the first branch.
+    cases = (
+        len(model_fixture.SELECTION) + inventory_fixture.CASES + verify_activate.CASES
+    )
     hits = dict.fromkeys((20, 70, 122, 172, 191, 195, 208), cases)
     for key, offset in enumerate((57, 109, 159, 178)):
         hits[offset] = model_fixture.SELECTION.count(key) + 10
+    hits[57] += verify_activate.CASES
     if selector.entries != cases or dict(selector.counts) != hits:
         raise ValueError("Unexpected key selector dispatch counts")
     # Forty read-only checks stop on the eight matches before RemoveItem.
@@ -91,13 +106,19 @@ def check_coverage(scripts, visits):
     expected.update({26: 6, 91: 1, 141: 3, 192: 6, 198: 2, 216: 2})
     # Two gold refusals and a full opening through both animations. The
     # gate command counts at the reference prefix, and XPloaded is zero.
+    # The activation event repeats the same three calls with its own key.
     expected.update(
-        dict.fromkeys((26, 53, 72, 135, 141, 184, 188, 192, 341, 345, 358), 2)
+        dict.fromkeys((26, 53, 72, 135, 141, 184, 188, 192, 341, 345, 358), 4)
     )
     expected.update(
-        (26, 192, 198, 216, 227, 240, 270, 282, 299, 303, 337, 341, 345, 358)
+        2 * (26, 192, 198, 216, 227, 240, 270, 282, 299, 303, 337, 341, 345, 358)
     )
-    cases = inventory_fixture.CASES + verify_effects.CASES + verify_play.CASES
+    cases = (
+        inventory_fixture.CASES
+        + verify_effects.CASES
+        + verify_play.CASES
+        + verify_activate.OPENINGS
+    )
     if opener.entries != cases or dict(opener.counts) != dict(expected):
         raise ValueError("Unexpected opening function dispatch counts")
 
@@ -196,12 +217,28 @@ def game_search(args):
     )
 
 
+def game_activate(args):
+    return player_capture(
+        "activate",
+        verify_activate,
+        args.activate,
+        args.activate_nonce,
+        args.require_activate,
+        (args.game, args.nonce),
+        (args.effects, args.effects_nonce),
+        (args.play, args.play_nonce),
+        (args.search, args.search_nonce),
+    )
+
+
 def opener_results(stats, effects, play):
-    # The combined host trace shares offsets across the three suites.
+    # The combined host trace shares offsets across the four suites. The
+    # direct trial and the event each contribute two refusals and one opening.
     # Separate their results after verifying each transcript and all hits.
     hits = stats.counts
     opened = hits[282]
-    play_cases = verify_play.CASES if opened else 0
+    play_cases = verify_play.CASES * opened
+    event_cases = verify_activate.OPENINGS if opened > 1 else 0
     messages = hits[91] + hits[141] - (play_cases - opened)
     removed = hits[198] - opened
     return {
@@ -213,7 +250,8 @@ def opener_results(stats, effects, play):
         "host_effect_returned": messages,
         "host_effect_stopped_before_play_group": hits[216] - hits[227],
         "remastered_effect_cases": verify_effects.CASES if effects else 0,
-        "host_play_cases": play_cases,
+        "host_play_cases": play_cases - event_cases,
+        "host_event_cases": event_cases,
         "host_play_dispatches": hits[227] + hits[282],
         "host_play_opened": opened,
         "remastered_play_cases": verify_play.CASES if play else 0,
@@ -233,6 +271,7 @@ def rows(
     effects=False,
     play=False,
     search=False,
+    activate=False,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -280,6 +319,9 @@ def rows(
         if form == audit.GET_GATE:
             row["host_search_cases"] = stats.entries
             row["remastered_search_cases"] = verify_search.CASES if search else 0
+        if form == audit.ACTIVATE:
+            row["host_activate_cases"] = stats.entries
+            row["remastered_activate_cases"] = verify_activate.CASES if activate else 0
         yield row
 
 
@@ -304,6 +346,9 @@ def exercise(data, scripts, host, work):
             "search.bin": ref_fixture.binding_inputs(
                 {audit.GET_GATE: scripts[audit.GET_GATE]}
             ),
+            "activate.bin": ref_fixture.binding_inputs(
+                {f: scripts[f] for f in (audit.GET_KEY, audit.ACTIVATE)}
+            ),
             "inventory.bin": ref_fixture.binding_inputs(
                 {audit.OPEN: scripts[audit.OPEN]}
             ),
@@ -313,8 +358,8 @@ def exercise(data, scripts, host, work):
         [host.resolve(), work], check=True, stdout=subprocess.PIPE, encoding="ascii"
     )
     verify_rooms.verify(work, nonce, host=True)
-    if verify_search.verify_host(work, nonce) != verify_search.CASES:
-        raise ValueError("Incomplete host gate search evidence")
+    if verify_activate.verify_host(work, nonce) != verify_activate.CASES:
+        raise ValueError("Incomplete host activation evidence")
     return trace.stdout.splitlines()
 
 
@@ -352,11 +397,11 @@ def player_evidence(args):
         effects=args.effects,
         effects_nonce=args.effects_nonce,
     )
-    return effects, play, game_search(args)
+    return effects, play, game_search(args), game_activate(args)
 
 
 def run(args):
-    effects, play, search = player_evidence(args)
+    effects, play, search, activate = player_evidence(args)
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
         raise ValueError("Expected the pinned MOO 5.0.7 ESP")
@@ -394,6 +439,7 @@ def run(args):
             effects=effects,
             play=play,
             search=search,
+            activate=activate,
         )
     )
     if len(report) != audit.TOTAL:
@@ -414,6 +460,7 @@ def run(args):
         "effects_nonce": args.effects_nonce,
         "play_nonce": args.play_nonce,
         "search_nonce": args.search_nonce,
+        "activate_nonce": args.activate_nonce,
         "classic_pid": args.classic_pid,
         "classic_top_level_cases": sum(counts.values()),
         "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
@@ -427,6 +474,9 @@ def run(args):
         "remastered_play_cases": sum(r.get("remastered_play_cases", 0) for r in report),
         "remastered_search_cases": sum(
             r.get("remastered_search_cases", 0) for r in report
+        ),
+        "remastered_activate_cases": sum(
+            r.get("remastered_activate_cases", 0) for r in report
         ),
         "first_static_gaps": dict(
             Counter(
@@ -508,6 +558,22 @@ def main():
         "--require-search",
         action="store_true",
         help="Require a verified search with --search DIR --search-nonce NONCE",
+    )
+    parser.add_argument(
+        "--activate",
+        type=Path,
+        metavar="DIR",
+        help="Separate Phase 19 activation event capture",
+    )
+    parser.add_argument(
+        "--activate-nonce",
+        metavar="NONCE",
+        help="Independent launch nonce for --activate",
+    )
+    parser.add_argument(
+        "--require-activate",
+        action="store_true",
+        help="Require all four activations via --activate DIR --activate-nonce NONCE",
     )
     args = parser.parse_args()
     if args.require_refs and not args.game:

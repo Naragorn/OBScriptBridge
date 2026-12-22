@@ -3,7 +3,23 @@
 #include <algorithm>
 
 namespace bridge::udf {
-constexpr Word compareModelPath = 0x153b, getItemCount = 0x102f;
+constexpr Word compareModelPath = 0x153b, getItemCount = 0x102f, getActionRef = 0x10cd,
+               getSelf = 0x10ce;
+
+inline bool contextCommand(const Activation *frame, Word receiver, Word opcode) {
+    return frame && !receiver && (opcode == getSelf || opcode == getActionRef) &&
+           frame->env.hasWorld();
+}
+
+// Both take no arguments. The extended token still carries a zero count.
+inline Form contextReference(Activation &frame, Word opcode, Reader args) {
+    require(args.u16() == 0, "unexpected context command arity");
+    args.end();
+    const auto &world = frame.env.context();
+    auto form = opcode == getSelf ? world.caller(frame.env) : world.actor(frame.env);
+    frame.env.check(form);
+    return form;
+}
 
 inline bool includes(std::string_view path, std::string_view needle) {
     if (needle.empty() || needle.size() > path.size())

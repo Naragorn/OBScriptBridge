@@ -7,6 +7,7 @@
 #include <set>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace bridge::udf {
 constexpr Word maxLocals = 96, maxArgs = 10;
@@ -112,6 +113,8 @@ struct EffectSink {
 class Environment;
 struct World {
     virtual Form caller(const Environment &env) const = 0;
+    // GetActionRef. Only a world handling an activation supplies one.
+    virtual Form actor(const Environment &) const;
     virtual void play(Word owner, Word group, Word flags) = 0;
     virtual bool binds(Word source) const = 0;
     virtual Datum invoke(const Environment &env, Word source, std::span<const Datum> args) = 0;
@@ -120,6 +123,10 @@ struct World {
   protected:
     ~World() = default;
 };
+
+inline Form World::actor(const Environment &) const {
+    throw Error("missing activating reference");
+}
 
 // Carries only value identities. A caller can distinguish reaching the next
 // unsupported statement from a completed function or a decoding error.
@@ -203,6 +210,32 @@ class Environment {
     }
 };
 
+// Locals of one script on one placed reference, kept between events. Forms
+// are stored as loaded IDs. Each later Environment must bind them again.
+class Instance {
+    friend class Activation;
+    using Value = std::variant<double, Word>;
+    Word script{}, owner{};
+    std::vector<Value> values;
+    const Value &at(Word slot) const {
+        require(slot && slot <= values.size(), "unknown instance local");
+        return values[slot - 1];
+    }
+
+  public:
+    bool empty() const { return !script; }
+    double number(Word slot) const {
+        auto *n = std::get_if<double>(&at(slot));
+        require(n, "expected numeric instance local");
+        return *n;
+    }
+    Word form(Word slot) const {
+        auto *id = std::get_if<Word>(&at(slot));
+        require(id, "expected form instance local");
+        return *id;
+    }
+};
+
 enum class Type : std::uint8_t { real = 0, integer = 1, form = 4, missing = 255 };
 
 class Activation {
@@ -272,6 +305,38 @@ class Activation {
         require(!entry.variable && entry.value, "dynamic or missing function target");
         return entry.value;
     }
+    void restore(const Instance &from, Form owner) {
+        env.check(owner);
+        require(owner.id(), "missing event owner");
+        if (from.empty())
+            return;
+        require(from.script == script.body.id && from.owner == owner.id() &&
+                    from.values.size() == script.body.locals,
+                "instance of another script or reference");
+        for (Word slot = 1; slot <= script.body.locals; ++slot) {
+            if (types[slot - 1] == Type::missing)
+                continue;
+            if (types[slot - 1] == Type::form) {
+                auto id = from.form(slot);
+                write(slot, id ? env.fromLoaded(id) : Form{});
+            } else
+                write(slot, from.number(slot));
+        }
+    }
+    // Publish only after the whole event returned.
+    void store(Instance &to, Form owner) {
+        std::vector<Instance::Value> values;
+        for (Word slot = 1; slot <= script.body.locals; ++slot) {
+            const auto &value = frame.local(slot);
+            if (value.isForm())
+                values.emplace_back(value.form().id());
+            else
+                values.emplace_back(value.number());
+        }
+        to.values = std::move(values);
+        to.script = script.body.id;
+        to.owner = owner.id();
+    }
     void bind(Reader &body, std::span<const Datum> args) {
         require(args.size() <= maxArgs, "argument limit");
         std::array<bool, maxLocals> assigned{};
@@ -284,6 +349,7 @@ class Activation {
     }
 };
 Datum call(const Environment &, const Script &, std::span<const Datum>);
+void event(const Environment &, const Script &, Instance &, Word type);
 inline Datum call(const Environment &env, const Script &script, std::initializer_list<Datum> args) {
     return call(env, script, std::span(args));
 }

@@ -3,6 +3,7 @@
 #include "gate_native.hpp"
 #include "gate_place.hpp"
 #include "gate_state.hpp"
+#include "player_activate.hpp"
 #include "player_effects.hpp"
 #include "player_inventory.hpp"
 #include "player_play.hpp"
@@ -30,6 +31,8 @@ struct Driver {
     std::vector<world::Tile> gates;
     std::vector<std::uint8_t> opener;
     std::vector<std::uint8_t> search;
+    std::vector<std::uint8_t> events;
+    udf::Instance keyhole;
     int material{};
     encounter::Roster group{};
     Word quest{};
@@ -111,7 +114,13 @@ void buildWorld(std::uintptr_t base, native::Lookup lookup, Word seed) {
         content = content.parent_path();
     const auto esp = content / "Content" / "Dev" / "ObvData" / "Data" / "OBScriptBridge.esp";
     const auto digest = hashFile(esp, 65536);
+    const bool activating =
+        digest == "ea48ed59e76679ad684427ec34e8c79edcbf2645dc840eeae901e4fc8389ea5b";
+    require(activating == fs::exists(driver.root / "activate.bin"), "wrong activation overlay");
+    if (activating)
+        driver.events = readActivate(driver.root / "activate.bin");
     const bool searching =
+        activating ||
         digest == "743f40778219e055c87866bdc11b67c1f60638aafbd4776e05f31f8f8dbf3817" ||
         digest == "225e405a17e75e6436fa84b5d5f8369ae210bb6fd568700b5063b157b03df359";
     require(searching == fs::exists(driver.root / "search.bin"), "wrong search overlay");
@@ -185,6 +194,18 @@ void inspectWorld(std::uintptr_t base, native::Lookup lookup) {
     out.close();
 }
 
+void recordSearch(const std::string &evidence) {
+    if (evidence.empty())
+        return;
+    std::ofstream trace;
+    trace.exceptions(std::ios::failbit | std::ios::badbit);
+    trace.open(driver.root / "search.txt", std::ios::binary);
+    trace << "SEARCH18 " << driver.nonce << ' ' << GetCurrentProcessId() << ' ' << driver.thread
+          << ' ' << driver.quest << '\n'
+          << evidence << '\n';
+    trace.close();
+}
+
 void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &step,
                 const std::string &command) {
     require(driver.index > 2 && driver.material == 44 && !driver.opener.empty(),
@@ -203,6 +224,22 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     }
     // Only a pinned player overlay and a separate launch-specific opt-in
     // may perform effects. The timer stops on any error, with no retry.
+    require((command == "activate") == !driver.events.empty(), "wrong command for this overlay");
+    if (command == "activate") {
+        require(!fs::exists(driver.root / "effects16.txt") &&
+                    !fs::exists(driver.root / "play17.txt") &&
+                    line(driver.root / "activate19.txt") == driver.nonce,
+                "missing activation authorization");
+        std::string evidence;
+        auto result =
+            probe::activate::live(driver.events, driver.opener, driver.quest, driver.unlocks, base,
+                                  player, driver.search, driver.keyhole, evidence);
+        recordSearch(evidence);
+        ++driver.unlocks;
+        record(step + " " + result);
+        return;
+    }
+    require(!fs::exists(driver.root / "activate19.txt"), "unexpected activation authorization");
     if (command == "unlock gold") {
         require(!fs::exists(driver.root / "effects16.txt") &&
                     line(driver.root / "play17.txt") == driver.nonce,
@@ -210,15 +247,7 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
         std::string evidence;
         auto result = probe::play::live(driver.opener, driver.quest, driver.unlocks, base, player,
                                         driver.search, evidence);
-        if (!evidence.empty()) {
-            std::ofstream trace;
-            trace.exceptions(std::ios::failbit | std::ios::badbit);
-            trace.open(driver.root / "search.txt", std::ios::binary);
-            trace << "SEARCH18 " << driver.nonce << ' ' << GetCurrentProcessId() << ' '
-                  << driver.thread << ' ' << driver.quest << '\n'
-                  << evidence << '\n';
-            trace.close();
-        }
+        recordSearch(evidence);
         ++driver.unlocks;
         record(step + " " + result);
         return;
@@ -260,7 +289,8 @@ void process() {
         ++driver.index;
         return;
     }
-    if (command == "keys" || command.starts_with("effect ") || command == "unlock gold") {
+    if (command == "keys" || command.starts_with("effect ") || command == "unlock gold" ||
+        command == "activate") {
         playerStep(base, lookup, step, command);
         ++driver.index;
         return;

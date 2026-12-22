@@ -50,8 +50,8 @@ class Observation(NamedTuple):
         return math.hypot(r.x - x, r.y - y) <= 160 and 2040 <= r.z <= 2100
 
 
-def segments(text, prefix, quest):
-    """Split the samples at the three opening requests, preserving order and identity."""
+def segments(text, prefix, quest, requests=None):
+    """Split the samples at the opening requests, preserving order and identity."""
     rows = text.split("\n")
     head = ("armed", "ready", f"1 build {player.SEED} 91", "2 inspect 91")
     if rows[:4] != [prefix + line for line in head] or rows[-2:] != [
@@ -59,19 +59,20 @@ def segments(text, prefix, quest):
         "",
     ]:
         raise ValueError("Unexpected PlayGroup trial controls")
-    requests = list(expected(quest))
+    if requests is None:
+        requests = list(expected(quest))
     result = [[]]
     last = 0
     for step, row in enumerate(rows[4:-2], 3):
         i = len(result) - 1
-        if i < CASES and row == f"{prefix}{step} {requests[i]}":
+        if i < len(requests) and row == f"{prefix}{step} {requests[i]}":
             result.append([])
             continue
         reading = player.sample(row, prefix, step, last)
         last = reading.tick
         yaw = float(row[len(prefix) :].split(" ")[8])
         result[-1].append(Observation(reading, yaw))
-    if len(result) != CASES + 1 or not all(result):
+    if len(result) != len(requests) + 1 or not all(result):
         raise ValueError("Missing opening calls or surrounding samples")
     for before, after in pairwise(result):
         for obs in (before[-1], after[0]):
@@ -136,8 +137,7 @@ def walk(part, *, closed):
     raise ValueError("Missing blocked approach" if closed else "Missing passage")
 
 
-def check(text, nonce, pid, tid, quest):
-    initial, missing, wrong, opened = segments(text, f"{nonce} {pid} {tid} ", quest)
+def refusals(initial, missing, wrong):
     if any(obs.reading.state != state(EMPTY) for obs in initial):
         raise ValueError("Expected an idle trial without keys")
     for part in (initial, missing, wrong):
@@ -147,6 +147,11 @@ def check(text, nonce, pid, tid, quest):
                 raise ValueError("Already beyond the closed gate")
     pickup(missing, EMPTY, SILVER, 1536)
     walk(pickup(wrong, SILVER, BOTH, 1024), closed=True)
+
+
+def check(text, nonce, pid, tid, quest):
+    initial, missing, wrong, opened = segments(text, f"{nonce} {pid} {tid} ", quest)
+    refusals(initial, missing, wrong)
     if any(obs.reading.state != state(SILVER, BOTH) for obs in opened):
         raise ValueError("Expected only the gold key consumed and no other activation")
     walk(opened, closed=False)

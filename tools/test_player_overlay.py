@@ -71,6 +71,23 @@ class PlayerOverlayTest(unittest.TestCase):
         for tag, value in STOCK:
             self.assertEqual(iron[tag], value)
 
+    def test_keyhole_changes_only_the_model_name(self):
+        plate = record(b"ACTI", 0x4BC6E, field(b"MODL", b"plate\0"))
+        fields = [
+            (b"EDID", b"ARSwitch01\0"),
+            (b"MODL", b"Stock.NIF\0"),
+            (b"MODB", bytes(4)),
+            (b"SCRI", struct.pack("<I", 0x01000F51)),
+        ]
+        switch = record(b"ACTI", 0x228B7, b"".join(field(*f) for f in fields))
+        first, second = player_overlay.keyhole([plate, switch], b"Gold.nif")
+        self.assertEqual(first, plate)
+        self.assertEqual(second[8:20], switch[8:20])
+        fields[1] = (b"MODL", b"Gold.nif\0")
+        self.assertEqual(list(pilot.fields(second[20:])), fields)
+        with self.assertRaises(ValueError):
+            player_overlay.keyhole([switch, plate], b"Gold.nif")
+
     def test_reject_foreign_source(self):
         with (
             patch("pathlib.Path.read_bytes", return_value=b"other"),

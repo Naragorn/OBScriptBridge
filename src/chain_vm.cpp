@@ -74,6 +74,7 @@ struct Machine {
     unsigned nesting{};
     udf::Activation *typed{};
     Word *remaining{};
+    bool isEvent{};
 
     Datum local(Word slot) { return typed ? typed->read(slot) : Datum(f.local(slot)); }
     bool isFloatToken(Word slot) const {
@@ -98,6 +99,22 @@ struct Machine {
         child.typed = &activation;
         child.execute(body, {});
         return activation.result;
+    }
+    // Persistent locals change only if the whole event completes.
+    static void runEvent(const udf::Environment &env, const udf::Script &script,
+                         udf::Instance &state, Word type, Word &budget) {
+        udf::Activation activation(env, script);
+        auto owner = env.context().caller(env);
+        activation.restore(state, owner);
+        Reader body{script.body.code};
+        eventBlock(body, type);
+        Machine vm{nullptr, ScriptFrame{script.body}, {}};
+        vm.nesting = 1;
+        vm.remaining = &budget;
+        vm.typed = &activation;
+        vm.isEvent = true;
+        vm.execute(body, {});
+        activation.store(state, owner);
     }
     Word questRef() const {
         require(!typed, "unbound quest access");
@@ -183,6 +200,8 @@ struct Machine {
         if (typed && (receiver || op == udf::compareModelPath))
             return {Kind::direct, 0, 0, udf::objectCommand(*typed, receiver, op, args, true)};
         require(!receiver, "unexpected command reference");
+        if (udf::contextCommand(typed, receiver, op))
+            return {Kind::direct, 0, 0, udf::contextReference(*typed, op, args)};
         if (typed) {
             require(op == 0x1883, "unsupported function expression command");
             return {Kind::direct, 0, 0, invoke(args)};
@@ -642,6 +661,7 @@ struct Machine {
             } else if (op == 0x1883) {
                 invoke(line);
             } else if (op == 0x1884) {
+                require(!isEvent, "function result inside an event");
                 line.expect(1);
                 auto value = extended(line.field());
                 if (typed)
@@ -720,5 +740,9 @@ namespace bridge::udf {
 Datum call(const Environment &env, const Script &script, std::span<const Datum> args) {
     Word budget = 10000;
     return chain::Machine::runTyped(env, script, args, 0, budget);
+}
+void event(const Environment &env, const Script &script, Instance &state, Word type) {
+    Word budget = 10000;
+    chain::Machine::runEvent(env, script, state, type, budget);
 }
 } // namespace bridge::udf

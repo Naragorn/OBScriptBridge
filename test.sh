@@ -81,12 +81,17 @@ python3 tools/ref_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/model_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/inventory_fixture.py --esp "$esp" --out "$expanded"
 python3 tools/verify_search.py "$expanded" --esp "$esp"
+python3 tools/verify_activate.py "$expanded" --esp "$esp"
 for unit in search_vm search_probe; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" "${objects[@]}" -o "$work/$unit"
     "$work/$unit" "$expanded/search.bin"
 done
 "${CXX:-clang++}" "${flags[@]}" tests/inventory_test.cpp "${objects[@]}" -o "$work/inventory"
 "$work/inventory" "$expanded/inventory.bin"
+"${CXX:-clang++}" "${flags[@]}" tests/event_test.cpp "${objects[@]}" -o "$work/event"
+"$work/event" "$expanded/activate.bin"
+"${CXX:-clang++}" "${flags[@]}" tests/activate_probe_test.cpp "${objects[@]}" -o "$work/activate_probe"
+"$work/activate_probe" "$expanded/activate.bin" "$expanded/inventory.bin"
 for unit in effects effect_probe play_probe; do
     "${CXX:-clang++}" "${flags[@]}" "tests/${unit}_test.cpp" "${objects[@]}" -o "$work/$unit"
     "$work/$unit" "$expanded/inventory.bin"
@@ -98,6 +103,8 @@ if (( $# == 2 )); then
     echo "743f40778219e055c87866bdc11b67c1f60638aafbd4776e05f31f8f8dbf3817  $work/search-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/reverse-overlay" --order reverse
     echo "225e405a17e75e6436fa84b5d5f8369ae210bb6fd568700b5063b157b03df359  $work/reverse-overlay/OBScriptBridge.esp" | sha256sum --check
+    python3 tools/player_overlay.py --esp "$esp" --altar "$altar" --out "$work/activate-overlay" --order reverse --keyhole gold
+    echo "ea48ed59e76679ad684427ec34e8c79edcbf2645dc840eeae901e4fc8389ea5b  $work/activate-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/inventory_overlay.py --esp "$esp" --altar "$altar" --out "$work/inventory-overlay"
     echo "61b64a6f3b198f2cc173199f29e40587e5af66fbe592df40219e625b6792a26a  $work/inventory-overlay/OBScriptBridge.esp" | sha256sum --check
     python3 tools/model_overlay.py --esp "$esp" --altar "$altar" --out "$work/model-overlay"
@@ -112,7 +119,7 @@ for variant in base expanded; do
     grep -Fxq 'restored 0 0' "$root/quest.txt"
     grep -Fxq 'PASS 12' "$root/quest.txt"
     if [[ $variant == expanded ]]; then
-        python3 tools/verify_search.py "$root" --nonce "$nonce" --host
+        python3 tools/verify_activate.py "$root" --nonce "$nonce" --host
         grep -Fxq 'expanded 4935 11395 3840' "$root/quest.txt"
         python3 tools/verify_rooms.py "$root" --nonce "$nonce" --host
         grep -Fxq 'PASS 20' "$root/generator.txt"
@@ -125,7 +132,8 @@ for variant in base expanded; do
     fi
 done
 for name in ref-corrupt ref-stale model-corrupt model-stale model-missing-refs \
-            inventory-corrupt inventory-stale inventory-missing-model effects-stale play-stale; do
+            inventory-corrupt inventory-stale inventory-missing-model effects-stale play-stale \
+            activate-stale activate-corrupt activate-missing; do
     root="$work/$name"
     mkdir "$root"
     cp "$expanded/"{pair.bin,cases.bin,nonce.txt} "$root/"
@@ -133,6 +141,12 @@ for name in ref-corrupt ref-stale model-corrupt model-stale model-missing-refs \
     if [[ $name == effects-stale || $name == play-stale ]]; then
         probe=${name%-stale}
         cp "$expanded/"{inventory,model}.bin "$root/"
+    elif [[ $name == activate-* ]]; then
+        probe=activate
+        cp "$expanded/"{inventory,model,search}.bin "$root/"
+        if [[ $name != activate-missing ]]; then
+            cp "$expanded/activate.bin" "$root/"
+        fi
     elif [[ $name == inventory-* ]]; then
         probe=inventory
         cp "$expanded/inventory.bin" "$root/"
@@ -230,4 +244,16 @@ for name in corrupt incomplete stale previous; do
     fi
 done
 ./audit-moo.sh --esp "$esp" --out "$work/audit"
+python3 - "$work/audit/compatibility.json" <<'PYTHON'
+import json
+import sys
+
+# A host-only audit never credits the game.
+with open(sys.argv[1], encoding="ascii") as source:
+    summary = json.load(source)["summary"]
+live = {k: v for k, v in summary.items() if k.startswith(("remastered_", "classic_"))}
+nonces = {k: v for k, v in summary.items() if k.endswith("_nonce")}
+if len(live) < 8 or len(nonces) != 5 or any(live.values()) or any(nonces.values()):
+    raise SystemExit("Host audit claims game evidence")
+PYTHON
 echo 'Host checks passed'

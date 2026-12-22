@@ -14,12 +14,19 @@ template <class Backend> class Scene final : public udf::World {
     Word quest, prefix;
     bool linked{};
     GateFinder *finder;
+    bool activated;
 
   public:
     Word plays{};
-    Scene(Backend &backend, const effects::Trial<Backend> &checks, Word id, GateFinder *search)
-        : game(backend), trial(checks), quest(id), prefix(id & 0xff000000), finder(search) {}
+    Scene(Backend &backend, const effects::Trial<Backend> &checks, Word id, GateFinder *search,
+          bool event = false)
+        : game(backend), trial(checks), quest(id), prefix(id & 0xff000000), finder(search),
+          activated(event) {}
     udf::Form caller(const udf::Environment &env) const override { return env.resolve(1); }
+    udf::Form actor(const udf::Environment &env) const override {
+        require(activated, "no activating reference");
+        return env.resolve(0x14);
+    }
     bool binds(Word source) const override { return source == getGate; }
     udf::Datum invoke(const udf::Environment &env, Word source,
                       std::span<const udf::Datum> args) override {
@@ -86,21 +93,23 @@ std::string run(Bytes raw, Word quest, Word attempt, Backend &game, GateFinder *
 }
 
 #ifndef _WIN32
+struct HostGame {
+    effects::Counts items{};
+    int count(Word key) const { return items.at((key & 0xffffff) - 0xf40); }
+    std::string_view name(Word) const { return "Gold Key"; }
+    void message(std::string_view) {}
+    void remove(Word, Word, Word) { --items[0]; }
+    void check(Word) const {}
+    Word parent(Word ref) const { return ref - 1; }
+    void play(Word, Word, Word) {}
+    Word button{};
+    Word first(Word) const { return button; }
+    Word next() const { return button - 1; }
+    Word base(Word ref) const { return ref == button ? 0x228b7 : 0x1e7a5; }
+};
+
 inline void host(Bytes raw, Word quest, std::ostream &out, Bytes searchCode, std::ostream &trace) {
-    struct Game {
-        effects::Counts items{};
-        int count(Word key) const { return items.at((key & 0xffffff) - 0xf40); }
-        std::string_view name(Word) const { return "Gold Key"; }
-        void message(std::string_view) {}
-        void remove(Word, Word, Word) { --items[0]; }
-        void check(Word) const {}
-        Word parent(Word ref) const { return ref - 1; }
-        void play(Word, Word, Word) {}
-        Word button{};
-        Word first(Word) const { return button; }
-        Word next() const { return button - 1; }
-        Word base(Word ref) const { return ref == button ? 0x228b7 : 0x1e7a5; }
-    } game;
+    HostGame game;
     game.button = (quest & 0xff000000) | 0xf32;
     SearchTrial finder(searchCode, game);
     for (Word i = 0; i < 3; ++i) {

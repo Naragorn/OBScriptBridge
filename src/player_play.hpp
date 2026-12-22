@@ -10,6 +10,7 @@ struct Player : effects::Player {
     native::PlayGroup groups;
     void check(Word ref) const { groups.check(ref); }
     Word parent(Word ref) const { return groups.parent(ref); }
+    udf::Model model(Word ref) const { return groups.model(ref); }
     void play(Word owner, Word group, Word flags) const { groups.play(owner, group, flags); }
 };
 
@@ -29,8 +30,8 @@ inline void preflight(std::uintptr_t base, Word quest) {
     throw Error("missing keyed gate in cell");
 }
 
-inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base, void *player,
-                        Bytes code, std::string &evidence) {
+// The player stands at the gold switch and no translated script ran yet.
+inline Player approach(Word quest, std::uintptr_t base, void *player) {
     // Same pinned seed and position fields as the gate plan and position reader.
     auto x = native::field<float>(player, 0x64), y = native::field<float>(player, 0x68),
          z = native::field<float>(player, 0x6c);
@@ -43,6 +44,12 @@ inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base
     for (Word slot : {1, 2, 3})
         require(!game.inventory.variable(prefix | 0xf32, slot), "switch already activated");
     require(!game.inventory.variable(prefix | 0xf31, 2), "gate already activated");
+    return game;
+}
+
+inline std::string live(Bytes raw, Word quest, Word attempt, std::uintptr_t base, void *player,
+                        Bytes code, std::string &evidence) {
+    auto game = approach(quest, base, player);
     if (code.empty())
         return run(raw, quest, attempt, game);
     preflight(base, quest);

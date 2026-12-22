@@ -30,6 +30,18 @@ template <class Visit> void eachScript(Bytes bytes, Word expected, Visit visit) 
     in.end();
 }
 
+// Select one script by ID. Nest calls to keep several views alive.
+template <class Visit> void withScript(Bytes bytes, Word expected, Word id, Visit visit) {
+    bool found = false;
+    eachScript(bytes, expected, [&](const udf::Script &script) {
+        if (script.body.id != id)
+            return;
+        found = true;
+        visit(script);
+    });
+    require(found, "missing script in bundle");
+}
+
 // These are identity tests, not dereferences. The quest is the live fixture
 // anchor. Other entries are controlled identities, including remapped forms
 // from MOO which are deliberately not installed in the game.
