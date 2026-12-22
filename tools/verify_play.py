@@ -90,10 +90,11 @@ def segments(text, prefix, quest, requests=None):
     return approaches(result, len(requests))
 
 
-def state(pair, supplies=None):
+def state(pair, supplies=None, opened=0):
     # Direct PlayGroup bypasses the Phase 9 switch and stock OnActivate scripts.
-    # Their latches, counters and the plate must all remain idle.
-    return State(*pair, *([0] * 10), *(supplies or pair))
+    # Their latches, counters and the plate must all remain idle. Since Phase 21
+    # MOO's own latch lives in the first of these locals.
+    return State(*pair, opened, *([0] * 9), *(supplies or pair))
 
 
 def pickup(part, before, after, x):
@@ -146,14 +147,18 @@ def walk(part, *, closed):
     raise ValueError("Missing blocked approach" if closed else "Missing passage")
 
 
-def refusals(initial, missing, wrong):
-    if any(obs.reading.state != state(EMPTY) for obs in initial):
-        raise ValueError("Expected an idle trial without keys")
-    for part in (initial, missing, wrong):
+def before_gate(parts):
+    for part in parts:
         for obs in part:
             r = obs.reading
             if abs(r.y - GATE_Y) <= 115 and r.x < 0:
                 raise ValueError("Already beyond the closed gate")
+
+
+def refusals(initial, missing, wrong):
+    if any(obs.reading.state != state(EMPTY) for obs in initial):
+        raise ValueError("Expected an idle trial without keys")
+    before_gate((initial, missing, wrong))
     pickup(missing, EMPTY, SILVER, 1536)
     walk(pickup(wrong, SILVER, BOTH, 1024), closed=True)
 

@@ -41,10 +41,10 @@ def extract(data):
     return raw
 
 
-def expected(quest):
+def expected(quest, trial=TRIAL):
     prefix = int(quest) & 0xFF000000
     target = f"{quest} 20 {prefix | 0xF32} {prefix | 0xF31} {prefix | 0xF40}"
-    for before, after, was, now, plays, effect in TRIAL:
+    for before, after, was, now, plays, effect in trial:
         counts = " ".join(map(str, (*before, *after, was, now, plays)))
         yield f"activate {target} {BASE} 1 {PATH.hex()} {counts} {effect}"
 
@@ -85,17 +85,22 @@ def check(text, nonce, pid, tid, quest):
     )
 
 
-def capture(root, nonce, trial, token, others):
-    """Check one live event capture authorized by its own launch token."""
+def session(root, nonce, token, others):
+    """Read one live event session authorized by its own launch token."""
     if any((root / name).exists() for name in others) or (
         root / token
     ).read_bytes() != (nonce + "\n").encode("ascii"):
         raise ValueError("Require a separate launch with a fresh activation token")
     digest((root / "activate.bin").read_bytes())
-    count = trial(*play.player.session(root, nonce))
+    return play.player.session(root, nonce)
+
+
+def capture(root, nonce, trial, token, others):
+    """Check one live event capture that opened the gate."""
+    result = trial(*session(root, nonce, token, others))
     if verify_search.evidence(root, nonce, False) != verify_search.CASES:
         raise ValueError("Incomplete gate search from the event")
-    return count
+    return result
 
 
 def verify(root, nonce):

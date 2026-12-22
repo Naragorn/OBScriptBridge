@@ -196,6 +196,57 @@ void presses(Bytes event, Bytes opener) {
     reject([&] { press(2, 0); });
     assert(game.events == "R" && state.empty());
 }
+struct Latch {
+    bool open{};
+    int writes{};
+    bool read() const { return open; }
+    void unlock() {
+        open = true;
+        ++writes;
+    }
+};
+// The save owns the latch. Any load may change it between two presses.
+void loads(Bytes event, Bytes opener) {
+    Game game;
+    Latch latch;
+    auto press = [&](int gold, int silver) {
+        game.inventory[0] = gold;
+        game.inventory[1] = silver;
+        game.events.clear();
+        return probe::activate::saved(event, opener, quest, game, latch);
+    };
+    for (int i = 0; i < 3; ++i)
+        assert(press(0, 1) == target + "0 1 0 1 0 0 0 message" && !latch.writes);
+    const Latch closed = latch;
+    const std::string opening = target + "1 1 0 1 0 1 2 remove";
+    assert(press(1, 1) == opening && latch.open && latch.writes == 1);
+    for (int i = 0; i < 3; ++i)
+        assert(press(0, 1) == target + "0 1 0 1 1 1 0 idle" && game.events.empty());
+    // An older save returns the key and shuts the gate. Open it again, and
+    // search the cell for the gate instead of using the fixture's link.
+    struct Finder final : probe::GateFinder {
+        int calls{};
+        Word find(Word ref) override {
+            assert(ref == button);
+            ++calls;
+            return gateId;
+        }
+    } finder;
+    latch = closed;
+    game.inventory[0] = 1;
+    assert(probe::activate::saved(event, opener, quest, game, latch, &finder) == opening &&
+           finder.calls == 1);
+    latch = closed;
+    assert(press(1, 1) == opening && latch.open && game.events == "RSG");
+    // A new process starts from the save alone.
+    latch = {true};
+    assert(press(0, 0) == target + "0 0 0 0 1 1 0 idle" && !latch.writes);
+    // A failed event keeps the saved latch shut.
+    latch = {};
+    game.ignored = true;
+    reject([&] { press(1, 0); });
+    assert(!latch.open && !latch.writes);
+}
 Code file(const char *path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
@@ -209,4 +260,5 @@ int main(int argc, char **argv) {
     guards(event, opener);
     failures(event, opener);
     presses(event, opener);
+    loads(event, opener);
 }

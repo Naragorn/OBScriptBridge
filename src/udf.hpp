@@ -214,7 +214,11 @@ class Environment {
 // are stored as loaded IDs. Each later Environment must bind them again.
 class Instance {
     friend class Activation;
+
+  public:
     using Value = std::variant<double, Word>;
+
+  private:
     Word script{}, owner{};
     std::vector<Value> values;
     const Value &at(Word slot) const {
@@ -223,6 +227,12 @@ class Instance {
     }
 
   public:
+    Instance() = default;
+    // Locals kept outside the interpreter, one entry per slot.
+    Instance(Word source, Word reference, std::vector<Value> locals)
+        : script(source), owner(reference), values(std::move(locals)) {
+        require(script && owner && !values.empty(), "invalid saved instance");
+    }
     bool empty() const { return !script; }
     double number(Word slot) const {
         auto *n = std::get_if<double>(&at(slot));

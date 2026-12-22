@@ -234,7 +234,7 @@ void playerStep(std::uintptr_t base, native::Lookup lookup, const std::string &s
     if (command == "activate") {
         require(!fs::exists(driver.root / "effects16.txt") &&
                     !fs::exists(driver.root / "play17.txt") &&
-                    !fs::exists(driver.root / "activate20.txt") &&
+                    !fs::exists(driver.root / "activate21.txt") &&
                     line(driver.root / "activate19.txt") == driver.nonce,
                 "missing activation authorization");
         std::string evidence;
@@ -380,7 +380,7 @@ void onPress(void *ref) noexcept {
         require(lookup(button) == ref, "activated a stale switch");
         std::string evidence;
         auto result = probe::activate::engine(driver.events, driver.opener, driver.quest, base,
-                                              player, ref, driver.search, driver.keyhole, evidence);
+                                              player, ref, driver.search, evidence);
         recordSearch(evidence);
         record("press " + std::to_string(++driver.presses) + " " + std::to_string(tick) + " " +
                result);
@@ -389,7 +389,8 @@ void onPress(void *ref) noexcept {
 
 // Listen for the player's own activations instead of requests.
 void listen(std::uintptr_t base) {
-    const auto token = driver.root / "activate20.txt";
+    require(!fs::exists(driver.root / "activate20.txt"), "expired listener authorization");
+    const auto token = driver.root / "activate21.txt";
     if (!fs::exists(token))
         return;
     require(!driver.events.empty() && line(token) == driver.nonce &&
@@ -398,8 +399,9 @@ void listen(std::uintptr_t base) {
                 !fs::exists(driver.root / "activate19.txt"),
             "missing listener authorization");
     const Word button = (driver.quest & 0xff000000) | 0xf32;
-    // A press before this point ran the attached private script.
-    probe::play::untouched(driver.quest, base);
+    // A press on the closed lock before this point ran the attached private
+    // script. The loaded save may already contain an open lock.
+    probe::play::unused(driver.quest, base);
     native::ActivationBlock::fromGame(base, button, onPress);
     record("listen " + std::to_string(button));
 }

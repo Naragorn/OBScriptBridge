@@ -166,16 +166,17 @@ def cold(scene, saved):
     reentry(scene.route[away + 1 :], scene.gate_y)
 
 
-def save_digests(root, nonce, checkpoints):
+def save_digests(root, nonce, labels):
     rows = (root / "save.log").read_bytes().decode("ascii").splitlines()
-    for row, name in zip(rows, checkpoints, strict=True):
+    for row, name in zip(rows, labels, strict=True):
         token, action, digest = row.split(" ")
         if token != nonce or action != name or not re.fullmatch("[0-9a-f]{64}", digest):
             raise ValueError("Invalid save record or stale trial")
         yield digest
 
 
-def verify(first, second, nonces, seed, moo, altar):
+def checkpoints(first, second, nonces):
+    """Require two saves, a reload of each and a cold load of the second."""
     one, two = nonces
     if one == two:
         raise ValueError("Independent runs require distinct nonces")
@@ -186,6 +187,11 @@ def verify(first, second, nonces, seed, moo, altar):
     (cold_b,) = save_digests(second, two, ("cold-b",))
     if a == b or a != load_a or b != load_b or b != cold_b:
         raise ValueError("Expected distinct saves and exact matching reloads")
+
+
+def verify(first, second, nonces, seed, moo, altar):
+    checkpoints(first, second, nonces)
+    one, two = nonces
 
     def load(root, nonce, **options):
         return encounter.load_scene(

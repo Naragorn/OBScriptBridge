@@ -26,6 +26,7 @@ import verify_effects
 import verify_play
 import verify_press
 import verify_rooms
+import verify_saves
 import verify_search
 
 ID_DIGEST = "249bb3f86968a67e70293763184b924c0dd68fcd76f0a6926c27e5f912608b98"
@@ -165,14 +166,18 @@ def game_inventory(game, nonce, required=False):
     return True
 
 
+def separate(name, root, nonce, others):
+    for path, token in others:
+        if token == nonce or (path and path.resolve() == root.resolve()):
+            raise ValueError(f"Use a separate {name} directory and nonce")
+
+
 def player_capture(name, verifier, root, nonce, required, *others):
     if root is None and nonce is None and not required:
         return False
     if not root or not nonce:
         raise ValueError(f"Provide both --{name} and --{name}-nonce")
-    for path, token in others:
-        if token == nonce or (path and path.resolve() == root.resolve()):
-            raise ValueError(f"Use a separate {name} directory and nonce")
+    separate(name, root, nonce, others)
     if verifier.verify(root, nonce) != verifier.CASES:
         raise ValueError(f"Incomplete Remastered {name} evidence")
     return True
@@ -247,6 +252,29 @@ def game_press(args):
     )
 
 
+def game_saves(args):
+    """Check one trial that spans two processes, each with its own capture."""
+    roots, nonces = args.saves, args.saves_nonces
+    if roots is None and nonces is None and not args.require_saves:
+        return False
+    if not roots or not nonces or not all(nonces):
+        raise ValueError("Provide both --saves and --saves-nonces")
+    others = [
+        (args.game, args.nonce),
+        (args.effects, args.effects_nonce),
+        (args.play, args.play_nonce),
+        (args.search, args.search_nonce),
+        (args.activate, args.activate_nonce),
+        (args.press, args.press_nonce),
+    ]
+    for root, nonce in zip(roots, nonces, strict=True):
+        separate("saves", root, nonce, others)
+        others.append((root, nonce))
+    if verify_saves.verify(*roots, nonces) != verify_saves.CASES:
+        raise ValueError("Incomplete Remastered saves evidence")
+    return True
+
+
 def opener_results(stats, effects, play):
     # The combined host trace shares offsets across the four suites. The
     # direct trial and the event each contribute two refusals and one opening.
@@ -289,6 +317,7 @@ def rows(
     search=False,
     activate=False,
     press=False,
+    saves=False,
 ):
     if inventory and not model:
         raise ValueError("Inventory evidence requires the same game's model checks")
@@ -340,6 +369,7 @@ def rows(
             row["host_activate_cases"] = stats.entries
             row["remastered_activate_cases"] = verify_activate.CASES if activate else 0
             row["remastered_press_cases"] = verify_press.CASES if press else 0
+            row["remastered_save_cases"] = verify_saves.CASES if saves else 0
         yield row
 
 
@@ -415,11 +445,69 @@ def player_evidence(args):
         effects=args.effects,
         effects_nonce=args.effects_nonce,
     )
-    return effects, play, game_search(args), game_activate(args), game_press(args)
+    return (
+        effects,
+        play,
+        game_search(args),
+        game_activate(args),
+        game_press(args),
+        game_saves(args),
+    )
+
+
+def summarize(args, report, counts, bound):
+    return {
+        "esp_sha256": pilot.ESP_SHA256,
+        "scripts": len(report),
+        "vm": dict(Counter(r["vm"] for r in report)),
+        "dispatch_source": "host",
+        "host_bound": sum(bound.values()),
+        "scripts_with_ref_parameters": sum(
+            bool(r["ref_parameter_slots"]) for r in report
+        ),
+        "host_bound_with_ref": sum(
+            r["host_bound"] for r in report if r["ref_parameter_slots"]
+        ),
+        "game_nonce": args.nonce,
+        "effects_nonce": args.effects_nonce,
+        "play_nonce": args.play_nonce,
+        "search_nonce": args.search_nonce,
+        "activate_nonce": args.activate_nonce,
+        "press_nonce": args.press_nonce,
+        "saves_nonces": args.saves_nonces,
+        "classic_pid": args.classic_pid,
+        "classic_top_level_cases": sum(counts.values()),
+        "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
+        "remastered_model_cases": sum(r["remastered_model_cases"] for r in report),
+        "remastered_inventory_cases": sum(
+            r["remastered_inventory_cases"] for r in report
+        ),
+        "remastered_effect_cases": sum(
+            r.get("remastered_effect_cases", 0) for r in report
+        ),
+        "remastered_play_cases": sum(r.get("remastered_play_cases", 0) for r in report),
+        "remastered_search_cases": sum(
+            r.get("remastered_search_cases", 0) for r in report
+        ),
+        "remastered_activate_cases": sum(
+            r.get("remastered_activate_cases", 0) for r in report
+        ),
+        "remastered_press_cases": sum(
+            r.get("remastered_press_cases", 0) for r in report
+        ),
+        "remastered_save_cases": sum(r.get("remastered_save_cases", 0) for r in report),
+        "first_static_gaps": dict(
+            Counter(
+                r["first_static_gap"].split("@")[0]
+                for r in report
+                if r["first_static_gap"]
+            ).most_common()
+        ),
+    }
 
 
 def run(args):
-    effects, play, search, activate, press = player_evidence(args)
+    effects, play, search, activate, press, saves = player_evidence(args)
     data = args.esp.read_bytes()
     if hashlib.sha256(data).hexdigest() != pilot.ESP_SHA256:
         raise ValueError("Expected the pinned MOO 5.0.7 ESP")
@@ -459,56 +547,12 @@ def run(args):
             search=search,
             activate=activate,
             press=press,
+            saves=saves,
         )
     )
     if len(report) != audit.TOTAL:
         raise ValueError("Incomplete report")
-    summary = {
-        "esp_sha256": pilot.ESP_SHA256,
-        "scripts": len(report),
-        "vm": dict(Counter(r["vm"] for r in report)),
-        "dispatch_source": "host",
-        "host_bound": sum(bound.values()),
-        "scripts_with_ref_parameters": sum(
-            bool(r["ref_parameter_slots"]) for r in report
-        ),
-        "host_bound_with_ref": sum(
-            r["host_bound"] for r in report if r["ref_parameter_slots"]
-        ),
-        "game_nonce": args.nonce,
-        "effects_nonce": args.effects_nonce,
-        "play_nonce": args.play_nonce,
-        "search_nonce": args.search_nonce,
-        "activate_nonce": args.activate_nonce,
-        "press_nonce": args.press_nonce,
-        "classic_pid": args.classic_pid,
-        "classic_top_level_cases": sum(counts.values()),
-        "remastered_ref_cases": sum(r["remastered_ref_cases"] for r in report),
-        "remastered_model_cases": sum(r["remastered_model_cases"] for r in report),
-        "remastered_inventory_cases": sum(
-            r["remastered_inventory_cases"] for r in report
-        ),
-        "remastered_effect_cases": sum(
-            r.get("remastered_effect_cases", 0) for r in report
-        ),
-        "remastered_play_cases": sum(r.get("remastered_play_cases", 0) for r in report),
-        "remastered_search_cases": sum(
-            r.get("remastered_search_cases", 0) for r in report
-        ),
-        "remastered_activate_cases": sum(
-            r.get("remastered_activate_cases", 0) for r in report
-        ),
-        "remastered_press_cases": sum(
-            r.get("remastered_press_cases", 0) for r in report
-        ),
-        "first_static_gaps": dict(
-            Counter(
-                r["first_static_gap"].split("@")[0]
-                for r in report
-                if r["first_static_gap"]
-            ).most_common()
-        ),
-    }
+    summary = summarize(args, report, counts, bound)
     payload = {"summary": summary, "scripts": report}
     chain.write_private(
         args.out,
@@ -517,6 +561,27 @@ def run(args):
     print(json.dumps({k: v for k, v in summary.items() if k != "first_static_gaps"}))
     print("Most common static gaps", list(summary["first_static_gaps"].items())[:8])
     return int(any(r["error"] for r in report))
+
+
+def saves_arguments(parser):
+    parser.add_argument(
+        "--saves",
+        type=Path,
+        nargs=2,
+        metavar=("FIRST", "SECOND"),
+        help="Separate Phase 21 captures of both processes around the saves",
+    )
+    parser.add_argument(
+        "--saves-nonces",
+        nargs=2,
+        metavar=("N1", "N2"),
+        help="Independent launch nonces for --saves",
+    )
+    parser.add_argument(
+        "--require-saves",
+        action="store_true",
+        help="Require all nine presses via --saves FIRST SECOND --saves-nonces N1 N2",
+    )
 
 
 def arguments():
@@ -612,6 +677,7 @@ def arguments():
         action="store_true",
         help="Require all four presses via --press DIR --press-nonce NONCE",
     )
+    saves_arguments(parser)
     return parser
 
 

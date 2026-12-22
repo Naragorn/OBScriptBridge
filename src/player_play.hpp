@@ -30,15 +30,24 @@ inline void preflight(std::uintptr_t base, Word quest) {
     throw Error("missing keyed gate in cell");
 }
 
-// The private translated scripts of the switch and the gate never ran.
-inline Player untouched(Word quest, std::uintptr_t base) {
+// The private translated scripts of the switch and the gate changed nothing.
+// The switch script counts an attempt before it can consume a key, show its
+// message or set the latch. On an open latch it does nothing and leaves no
+// trace. Then only ActivationBlock keeps it off.
+inline Player unused(Word quest, std::uintptr_t base) {
     Player game{{native::lookupForBuild(base), quest, gate::Reader::fromGame(base),
                  native::Removal::fromGame(base, quest)},
                 native::PlayGroup::fromGame(base, quest)};
     auto prefix = quest & 0xff000000;
-    for (Word slot : {1, 2, 3})
+    for (Word slot : {2, 3})
         require(!game.inventory.variable(prefix | 0xf32, slot), "switch already activated");
     require(!game.inventory.variable(prefix | 0xf31, 2), "gate already activated");
+    return game;
+}
+
+inline Player untouched(Word quest, std::uintptr_t base) {
+    auto game = unused(quest, base);
+    require(!game.inventory.variable((quest & 0xff000000) | 0xf32, 1), "switch already activated");
     return game;
 }
 

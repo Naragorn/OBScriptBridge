@@ -39,7 +39,7 @@ class Reader {
     }
 
   private:
-    double local(void *ref, Word slot) const {
+    void *item(void *ref, Word slot) const {
         auto *locals = scriptLocals(ref);
         auto *script = native::pointer(locals, 0);
         registered(script, 0x0d);
@@ -47,19 +47,19 @@ class Reader {
         require(slot && slot <= highest && highest <= 0xffff, "invalid activator slot");
         // ScriptLocals is shared with the quest getter (0x14662F68F-6DB).
         // IDs may be sparse. Read only the bounded live list, never the template.
-        const void *match = nullptr;
+        void *match = nullptr;
         auto *node = native::pointer(locals, 0x18);
         for (Word n = 0; node; ++n, node = native::pointer(node, 8)) {
             require(n < highest, "invalid activator locals");
-            auto *item = native::pointer(node, 0);
-            if (native::field<Word>(item, 0) != slot)
+            auto *entry = native::pointer(node, 0);
+            if (native::field<Word>(entry, 0) != slot)
                 continue;
-            require(!match && native::field<unsigned char>(item, 0x10) == 1,
+            require(!match && native::field<unsigned char>(entry, 0x10) == 1,
                     "ambiguous or noninteger activator slot");
-            match = item;
+            match = entry;
         }
         require(match, "missing activator slot");
-        return native::field<double>(match, 8);
+        return match;
     }
 
     static int checked(double value, int minimum) {
@@ -95,10 +95,16 @@ class Reader {
         return checked(result, 0);
     }
 
-    int variable(Word activatorId, Word slot) const {
+    // The live local itself. No load may happen while the caller holds it.
+    void *live(Word activatorId, Word slot) const {
         auto *ref = form(activatorId, 0x31);
         registered(native::pointer(ref, 0x50), 0x12);
-        const auto expected = local(ref, slot);
+        return item(ref, slot);
+    }
+
+    int variable(Word activatorId, Word slot) const {
+        const auto expected = native::field<double>(live(activatorId, slot), 8);
+        auto *ref = form(activatorId, 0x31);
         auto *argument = reinterpret_cast<void *>(static_cast<std::uintptr_t>(slot));
         double result = std::numeric_limits<double>::quiet_NaN();
         require(getScriptVariable(nullptr, ref, argument, &result) && result == expected,

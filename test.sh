@@ -252,8 +252,8 @@ import sys
 with open(sys.argv[1], encoding="ascii") as source:
     summary = json.load(source)["summary"]
 live = {k: v for k, v in summary.items() if k.startswith(("remastered_", "classic_"))}
-nonces = {k: v for k, v in summary.items() if k.endswith("_nonce")}
-if len(live) < 8 or len(nonces) != 6 or any(live.values()) or any(nonces.values()):
+nonces = {k: v for k, v in summary.items() if k.endswith(("_nonce", "_nonces"))}
+if len(live) < 8 or len(nonces) != 7 or any(live.values()) or any(nonces.values()):
     raise SystemExit("Host audit claims game evidence")
 PYTHON
 echo 'Host checks passed'

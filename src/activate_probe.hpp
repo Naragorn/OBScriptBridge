@@ -106,6 +106,21 @@ std::string press(Bytes events, Bytes open, Word quest, Backend &game, udf::Inst
     return line.str();
 }
 
+// One activation whose latch belongs to the save. The script derives `mykey`
+// from the model on every activation, so `open` is its only lasting state.
+template <class Backend, class Latch>
+std::string saved(Bytes events, Bytes open, Word quest, Backend &game, Latch &latch,
+                  GateFinder *finder = nullptr) {
+    const bool before = latch.read();
+    udf::Instance state;
+    if (before)
+        state = {script, (quest & 0xff000000) | 0xf32, {0., Word{}, 0., 0., 1.}};
+    auto result = press(events, open, quest, game, state, finder);
+    if (opened(state) != before)
+        latch.unlock();
+    return result;
+}
+
 // The requested trial. Each stage needs its exact inventory and latch.
 template <class Backend>
 std::string run(Bytes events, Bytes open, Word quest, Word attempt, Backend &game,

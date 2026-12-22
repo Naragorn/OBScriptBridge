@@ -491,16 +491,67 @@ class ReportTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 test(args)
 
+    def test_saves_require_two_independent_captures(self):
+        from argparse import Namespace
+
+        names = ("effects", "play", "search", "activate", "press")
+        args = Namespace(
+            saves=None,
+            saves_nonces=None,
+            require_saves=False,
+            game=Path("game"),
+            nonce="game",
+            **{name: Path(name) for name in names},
+            **{f"{name}_nonce": name for name in names},
+        )
+        test = audit_moo.game_saves
+        self.assertFalse(test(args))
+        args.require_saves = True
+        with self.assertRaises(ValueError):
+            test(args)
+        one, two = Path("one"), Path("two")
+        bad = [
+            ([one, two], None),
+            (None, ["1", "2"]),
+            ([one, two], ["1", ""]),
+            ([one, two], ["", "2"]),
+            ([one, two], ["1", "1"]),
+            ([one, one], ["1", "2"]),
+            ([one, Path("two/../one")], ["1", "2"]),
+        ]
+        for name in ("game", *names):
+            other = Path(name)
+            bad += [([other, two], ["1", "2"]), ([one, other], ["1", "2"])]
+            bad += [([one, two], [name, "2"]), ([one, two], ["1", name])]
+        with patch.object(audit_moo.verify_saves, "verify", return_value=9) as proof:
+            for required in (True, False):
+                args.require_saves = required
+                for args.saves, args.saves_nonces in bad:
+                    with (
+                        self.subTest(saves=args.saves, nonces=args.saves_nonces),
+                        self.assertRaises(ValueError),
+                    ):
+                        test(args)
+            proof.assert_not_called()
+            args.saves, args.saves_nonces = [one, two], ["1", "2"]
+            self.assertTrue(test(args))
+            proof.assert_called_once_with(one, two, ["1", "2"])
+            proof.return_value = 8
+            with self.assertRaises(ValueError):
+                test(args)
+
     def test_each_capture_only_supports_its_own_column(self):
         from argparse import Namespace
 
         names = ("effects", "play", "search", "activate", "press")
-        args = Namespace(game=None, nonce=None)
+        args = Namespace(
+            game=None, nonce=None, saves=None, saves_nonces=None, require_saves=False
+        )
         for name in names:
             for suffix in ("", "_nonce"):
                 setattr(args, name + suffix, None)
             setattr(args, "require_" + name, False)
-        self.assertEqual(audit_moo.player_evidence(args), (False,) * 5)
+        self.assertEqual(audit_moo.player_evidence(args), (False,) * 6)
         for i, name in enumerate(names):
             module = getattr(audit_moo, "verify_" + name)
             setattr(args, name, Path(name))
@@ -508,9 +559,13 @@ class ReportTest(unittest.TestCase):
             with patch.object(module, "verify", return_value=module.CASES) as proof:
                 found = audit_moo.player_evidence(args)
             proof.assert_called_once_with(Path(name), name)
-            self.assertEqual(found, tuple(j == i for j in range(5)))
+            self.assertEqual(found, tuple(j == i for j in range(6)))
             setattr(args, name, None)
             setattr(args, name + "_nonce", None)
+        args.saves, args.saves_nonces = [Path("a"), Path("b")], ["a", "b"]
+        with patch.object(audit_moo.verify_saves, "verify", return_value=9):
+            found = audit_moo.player_evidence(args)
+        self.assertEqual(found, (False,) * 5 + (True,))
 
     def test_event_credit_is_separate_from_the_direct_opening(self):
         items = {
@@ -531,6 +586,7 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(event["host_activate_cases"], 4)
             self.assertEqual(event["remastered_activate_cases"], 4 if live else 0)
             self.assertEqual(event["remastered_press_cases"], 0)
+            self.assertEqual(event["remastered_save_cases"], 0)
             self.assertNotIn("remastered_activate_cases", opener)
             self.assertEqual(opener["remastered_play_cases"], 0)
             self.assertEqual(opener["host_play_cases"], 3)
@@ -545,9 +601,29 @@ class ReportTest(unittest.TestCase):
 
     def test_each_capture_reaches_only_its_own_report_fields(self):
         items = {ACTIVATE: Script(), OPEN: Script()}
-        for name in ("press", "activate"):
+        # Option values, nonce attribute, row field and cases of each capture.
+        captures = {
+            "press": (["a"], "press_nonce", "own", "remastered_press_cases", 4),
+            "activate": (
+                ["a"],
+                "activate_nonce",
+                "own",
+                "remastered_activate_cases",
+                4,
+            ),
+            "saves": (
+                ["a", "b"],
+                "saves_nonces",
+                ["1", "2"],
+                "remastered_save_cases",
+                9,
+            ),
+        }
+        for name, (roots, option, nonce, _, _) in captures.items():
             argv = ["--esp", "esp", "--host", "host", "--out", "out"]
-            argv += [f"--{name}", name, f"--{name}-nonce", "own", f"--require-{name}"]
+            argv += [f"--{name}", *roots, f"--{option.replace('_', '-')}"]
+            argv += [*([nonce] if isinstance(nonce, str) else nonce)]
+            argv += [f"--require-{name}"]
             args = audit_moo.arguments().parse_args(argv)
             args.esp = Path(__file__)
             digest = hashlib.sha256(args.esp.read_bytes()).hexdigest()
@@ -572,26 +648,25 @@ class ReportTest(unittest.TestCase):
                 patch.object(audit_moo, "exercise", exercise),
                 patch.object(audit_moo.verify_press, "verify", return_value=4),
                 patch.object(audit_moo.verify_activate, "verify", return_value=4),
+                patch.object(audit_moo.verify_saves, "verify", return_value=9),
                 patch.object(chain, "write_private") as written,
                 patch("builtins.print"),
             ):
                 audit_moo.run(args)
                 files = written.call_args.args[1]
                 report = json.loads(files["compatibility.json"])
-                for other in ("press", "activate"):
+                for other, (_, key, value, field, cases) in captures.items():
                     own = other == name
-                    field = f"remastered_{other}_cases"
                     summary = report["summary"]
-                    self.assertEqual(summary[field], 4 if own else 0)
-                    nonce = summary[f"{other}_nonce"]
-                    self.assertEqual(nonce, "own" if own else None)
+                    self.assertEqual(summary[field], cases if own else 0)
+                    self.assertEqual(summary[key], value if own else None)
                     self.assertEqual(report["scripts"][0].get(field, 0), summary[field])
                 setattr(args, name, None)
-                setattr(args, f"{name}_nonce", None)
+                setattr(args, option, None)
                 with self.assertRaises(ValueError):
                     audit_moo.run(args)
 
-    def test_press_credit_changes_no_other_field(self):
+    def test_press_and_save_credit_change_no_other_field(self):
         items = {
             ACTIVATE: Script(blocker="missing-invocation-context"),
             OPEN: Script(),
@@ -606,6 +681,10 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(same, opener)
         self.assertNotIn("remastered_press_cases", opener)
         self.assertEqual(pressed, {**event, "remastered_press_cases": 4})
+        saved, same = audit_moo.rows(items, visits, {}, False, bound, saves=True)
+        self.assertEqual(same, opener)
+        self.assertNotIn("remastered_save_cases", opener)
+        self.assertEqual(saved, {**event, "remastered_save_cases": 9})
 
     def test_search_requires_an_independent_capture(self):
         from argparse import Namespace

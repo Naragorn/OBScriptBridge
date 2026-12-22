@@ -1,4 +1,5 @@
 #include "gate_native.hpp"
+#include "saved_switch.hpp"
 #include <cassert>
 #include <cstring>
 #include <limits>
@@ -63,7 +64,8 @@ struct Probe {
     Word base, scriptId, slot;
     Forms forms;
     Word missing{};
-    bool success = true, supply = true;
+    bool success = true, supply = true, follow = false;
+    const Block<0x18> *followed{};
     double output = 0;
     int itemCalls{}, scriptCalls{};
     Probe(Word model = 0x4bc6e, Word script = 0x4bc6f, Word var = 1)
@@ -105,6 +107,10 @@ bool variable(void *owner, void *target, void *arg, double *value) {
     ++probe->scriptCalls;
     if (probe->supply)
         *value = probe->output;
+    if (probe->follow || probe->followed)
+        std::memcpy(value,
+                    (probe->followed ? probe->followed : &probe->forms.integer)->data.data() + 8,
+                    sizeof(double));
     return probe->success;
 }
 
@@ -208,6 +214,58 @@ void checkTargets() {
     refuseRef([](auto &f) { f.integer.put(0x10, std::uint8_t{}); });
 }
 
+// The latch lives in the engine's own local, which a load replaces.
+void checkSavedSwitch() {
+    Probe p;
+    const Reader reader(lookup, item, variable);
+    const native::SavedSwitch latch(reader, plate);
+    auto sync = [&](double n) {
+        p.forms.integer.put(8, n);
+        p.output = n;
+    };
+    assert(!latch.read());
+    auto expected = p.forms;
+    expected.integer.put(8, 1.);
+    // The fake getter reports the local that the adapter just wrote.
+    p.follow = true;
+    latch.unlock();
+    assert(p.forms == expected && latch.read());
+    // Revert frees the old list. A later read must resolve the new one.
+    Block<0x18> reverted;
+    reverted.put(0, 1u);
+    reverted.put(0x10, std::uint8_t{1});
+    p.forms.last.put(0, reverted.ptr());
+    p.follow = false;
+    p.output = 0;
+    assert(!latch.read());
+    const auto old = p.forms.integer;
+    p.followed = &reverted;
+    latch.unlock();
+    double written{};
+    std::memcpy(&written, reverted.data.data() + 8, sizeof(written));
+    assert(written == 1 && p.forms.integer == old);
+    p.followed = nullptr;
+    p.forms.last.put(0, p.forms.integer.ptr());
+    for (double bad : {2., -1., 0.5}) {
+        sync(bad);
+        reject([&] { latch.read(); });
+        const auto before = p.forms;
+        reject([&] { latch.unlock(); });
+        assert(p.forms == before);
+    }
+    // Opening twice would hide a missed state change.
+    sync(1);
+    reject([&] { latch.unlock(); });
+    sync(0);
+    p.forms.integer.put(0x10, std::uint8_t{});
+    const auto before = p.forms;
+    reject([&] { latch.unlock(); });
+    assert(p.forms == before);
+    p.forms.integer.put(0x10, std::uint8_t{1});
+    // The engine disagrees with the write.
+    reject([&] { latch.unlock(); });
+}
+
 void checkTable() {
     reject([] { Reader(nullptr, item, variable); });
     reject([] { Reader(lookup, nullptr, variable); });
@@ -242,6 +300,7 @@ void checkTable() {
 
 int main() {
     checkTable();
+    checkSavedSwitch();
     checkReads();
     checkTargets();
     checkResults();

@@ -26,7 +26,7 @@ def pressed(row, head, request, last):
     return int(tick)
 
 
-def segments(text, prefix, quest):
+def segments(text, prefix, quest, trial=activate.TRIAL, observe=play.observe):
     """Split the samples at the presses, which have no step number."""
     rows = text.split("\n")
     button = (int(quest) & 0xFF000000) | 0xF32
@@ -39,7 +39,7 @@ def segments(text, prefix, quest):
     )
     if rows[:5] != [prefix + line for line in head] or rows[-1] != "":
         raise ValueError("Unexpected press trial controls")
-    requests = list(activate.expected(quest))
+    requests = list(activate.expected(quest, trial))
     result = [[]]
     last, step = 0, 3
     for row in rows[5:-2]:
@@ -52,7 +52,7 @@ def segments(text, prefix, quest):
             last = tick - 1
             result.append([])
             continue
-        obs = play.observe(row, prefix, step, last)
+        obs = observe(row, prefix, step, last)
         if not result[-1] and n > 1 and obs.reading.tick - last > GAP + 1:
             raise ValueError("Press too far from the next sample")
         last = obs.reading.tick
@@ -65,8 +65,8 @@ def segments(text, prefix, quest):
 
 def check(text, nonce, pid, tid, quest):
     # Every sample must show idle private switch counters. The engine's own
-    # OnActivate handler would count each press, so idle counters prove that
-    # the replaced handler never ran the attached private script.
+    # OnActivate handler would count each press on a closed private latch, so
+    # idle counters prove that the attached private script never ran.
     return activate.outcomes(segments(text, f"{nonce} {pid} {tid} ", quest))
 
 
