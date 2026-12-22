@@ -59,7 +59,7 @@ from the lock's model.
 
 - `open` and `mykey` still live in process memory. **Derived.** Loading an
   older save after opening leaves the lock open for the script while the
-  gate is closed. Saving and repeated activation are Phase 21.
+  gate is closed. [Phase 21](PHASE21.md) confirmed and fixed this.
 - A `press` row proves an activation by the engine with the player as
   activator. The bridge does not see the key itself. That E caused it
   follows from the test procedure.
@@ -87,6 +87,9 @@ scripts without observed body execution, 1,178 offsets and 170,175
 dispatches. The report adds four engine activations for `0151AA8C`.
 
 ## Reproduce
+
+This procedure needs the plugin built from `aba872b`. Later versions expect
+the token of [Phase 21](PHASE21.md#reproduce).
 
 Keep all captures, saves and generated files private. Run the host checks
 and prepare a fresh private profile as in

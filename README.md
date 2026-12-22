@@ -5,12 +5,16 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 21 · Saving and loading the lock](PHASE21.md)** made the lock
+follow the save. After an older save was loaded, the returned gold key
+opened the gate again. A save made after the opening kept the gate open,
+also in a new process.
+
 **[Phase 20 · Pressing E on the lock](PHASE20.md)** connected the event to
 the engine. The player pressed E on the lock in Remastered and MOO's
 original scripts refused without the gold key, opened the gate with it and
 did nothing afterwards. The bridge replaces one function pointer in the
-engine's script block table and changes no game code. The state of the
-lock is not saved yet.
+engine's script block table and changes no game code.
 
 **[Phase 19 · Original OnActivate](PHASE19.md)** ran the keyhole script's
 own event in Remastered. It selected the gold key from the lock's model,
@@ -141,7 +145,7 @@ The full MOO mod and normal gameplay are absent. The bridge answers one
 engine script event for one private switch and installs no general xOBSE
 commands. Use disposable profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE20.md#reproduce) to get one local result
+[Run the script audit](PHASE21.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -187,6 +191,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For saving and loading the lock, see [Phase 21](PHASE21.md#reproduce).
 For pressing E on the lock, see [Phase 20](PHASE20.md#reproduce).
 For the original activation event, see [Phase 19](PHASE19.md#reproduce).
 For the original gate lookup, see [Phase 18](PHASE18.md#reproduce).
