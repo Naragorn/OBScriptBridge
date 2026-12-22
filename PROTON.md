@@ -123,6 +123,9 @@ the gate. Activate only the supplies and leave the lock to the bridge.
 [Phase 18](PHASE18.md#reproduce) repeats that trial with the ordered
 player overlay and the original search.bin input. Use a fresh launch
 nonce and keep the evidence separate from Phase 17.
+[Phase 19](PHASE19.md#reproduce) uses the `--keyhole gold` overlay with
+activate.bin and a fresh `activate19.txt` token, without `play17.txt`.
+At 15 frames per second hold E for about 150 ms. A shorter press was missed.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
 

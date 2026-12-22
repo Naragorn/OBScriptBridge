@@ -5,6 +5,13 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 19 · Original OnActivate](PHASE19.md)** ran the keyhole script's
+own event in Remastered. It selected the gold key from the lock's model,
+refused twice without it, opened the gate once and did nothing when
+repeated. The bridge still requests the activation. Pressing E on the lock
+is not connected yet. The host entered 34 whole bodies and three fragments
+across 1,899 scripts.
+
 **[Phase 18 · Original gate search](PHASE18.md)** ran MOO's gate lookup
 inside the opening function. It examined seven live activators using
 GetBaseObject, GetFirstRef and GetNextRef. The player walked through
@@ -128,7 +135,7 @@ The full MOO mod and normal gameplay are absent. The bridge does not hook
 the scripting VM or install general xOBSE commands. Use disposable
 profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE18.md#reproduce) to get one local result
+[Run the script audit](PHASE19.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -174,6 +181,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For the original activation event, see [Phase 19](PHASE19.md#reproduce).
 For the original gate lookup, see [Phase 18](PHASE18.md#reproduce).
 For the complete gold opening path and passage, see [Phase 17](PHASE17.md#reproduce).
 For player messages and key consumption, see [Phase 16](PHASE16.md#reproduce).
