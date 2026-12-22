@@ -5,12 +5,18 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+**[Phase 20 · Pressing E on the lock](PHASE20.md)** connected the event to
+the engine. The player pressed E on the lock in Remastered and MOO's
+original scripts refused without the gold key, opened the gate with it and
+did nothing afterwards. The bridge replaces one function pointer in the
+engine's script block table and changes no game code. The state of the
+lock is not saved yet.
+
 **[Phase 19 · Original OnActivate](PHASE19.md)** ran the keyhole script's
 own event in Remastered. It selected the gold key from the lock's model,
 refused twice without it, opened the gate once and did nothing when
-repeated. The bridge still requests the activation. Pressing E on the lock
-is not connected yet. The host entered 34 whole bodies and three fragments
-across 1,899 scripts.
+repeated. The bridge requested each activation. The host entered 34 whole
+bodies and three fragments across 1,899 scripts.
 
 **[Phase 18 · Original gate search](PHASE18.md)** ran MOO's gate lookup
 inside the opening function. It examined seven live activators using
@@ -131,11 +137,11 @@ from live grids before the cell loads. Both use twice the original grid pitch.
 Phases 9 and 10 translate selected MOO paths to native object scripts in
 a private overlay. Phase 10 specializes two spawn and loot paths for
 fixed inputs. Its creature overrides affect the entire test session.
-The full MOO mod and normal gameplay are absent. The bridge does not hook
-the scripting VM or install general xOBSE commands. Use disposable
-profiles and keep test saves separate from player saves.
+The full MOO mod and normal gameplay are absent. The bridge answers one
+engine script event for one private switch and installs no general xOBSE
+commands. Use disposable profiles and keep test saves separate from player saves.
 
-[Run the script audit](PHASE19.md#reproduce) to get one local result
+[Run the script audit](PHASE20.md#reproduce) to get one local result
 per FormID, with the first known obstacle, observed host statement offsets
 and optional comparisons with retained classic and Remastered evidence.
 
@@ -181,6 +187,7 @@ and the actual executable hash. See [Proton notes](PROTON.md) for the test setup
 
 ### 3. Prepare one run
 
+For pressing E on the lock, see [Phase 20](PHASE20.md#reproduce).
 For the original activation event, see [Phase 19](PHASE19.md#reproduce).
 For the original gate lookup, see [Phase 18](PHASE18.md#reproduce).
 For the complete gold opening path and passage, see [Phase 17](PHASE17.md#reproduce).

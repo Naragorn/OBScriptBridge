@@ -125,6 +125,8 @@ player overlay and the original search.bin input. Use a fresh launch
 nonce and keep the evidence separate from Phase 17.
 [Phase 19](PHASE19.md#reproduce) uses the `--keyhole gold` overlay with
 activate.bin and a fresh `activate19.txt` token, without `play17.txt`.
+[Phase 20](PHASE20.md#reproduce) uses the same inputs with a fresh
+`activate20.txt` token instead. Press E at the lock yourself.
 At 15 frames per second hold E for about 150 ms. A shorter press was missed.
 The separate [Phase 3 procedure](PHASE3.md) uses the
 `--storage` option, fresh private saves and a one-time trial token.
