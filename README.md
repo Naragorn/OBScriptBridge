@@ -5,6 +5,8 @@ An experimental OBSE64 plugin runs original
 5.0.7 bytecode in **Oblivion Remastered**. Supply the original ESP locally.
 No game or mod files are distributed here.
 
+To continue this work, start with the [handoff](HANDOFF.md).
+
 **[Phase 22 · All four locks](PHASE22.md)** ran MOO's gold, silver, iron and
 bronze locks. Each refused three wrong keys and took exactly one key of its
 own kind. An endurance run repeated the opening over many loads.

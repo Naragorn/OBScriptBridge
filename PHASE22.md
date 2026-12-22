@@ -76,8 +76,9 @@ case is not supported and does nothing here.
 
 ## Limits
 
-- The trials use one switch and one gate in the private room. No lock from
-  MOO's own world was tested.
+- The trials use one switch and one gate in the private room. MOO's plugin
+  contains no placed lock. Its scripts place locks at run time, and that was
+  not tested. See the [handoff](HANDOFF.md#open-work).
 - The wrong keys were added by console. Only the lock's own key was picked
   up from a supply. Because of that the verifier accepts one extra wrong key
   at a time early in a trial.
